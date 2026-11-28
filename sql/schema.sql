@@ -409,6 +409,9 @@ CREATE TABLE ents (
   get_id     INTEGER,                       -- a bot told to get an item (LTG_GETITEM, chat.sql): which, and until when
   get_until  DOUBLE PRECISION,
   ctf_goal   SMALLINT DEFAULT 0 NOT NULL,   -- 1: its get_id or def_id is its own flag play (bot_ctf_goals), not an order
+  ctf_hurt     DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- capture the flag's teamState: when it last hurt the enemy's flag
+  ctf_returned DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- carrier (lasthurtcarrier), returned its flag (lastreturnedflag)
+  ctf_fragged  DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- and fragged a carrier (lastfraggedcarrier)
   -- a bot told to defend an item's place (LTG_DEFENDKEYAREA, chat.sql): which item, until when (teamgoal_time),
   -- and until when it is off about its own goals after coming within 70 units of it (defendaway_time)
   def_id     INTEGER,

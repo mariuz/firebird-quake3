@@ -39,6 +39,7 @@ CREATE OR ALTER PROCEDURE ctf_drop_flag (eid INTEGER) AS BEGIN END^
 CREATE OR ALTER PROCEDURE ctf_frag_bonus (attacker INTEGER, victim INTEGER) AS BEGIN END^
 CREATE OR ALTER PROCEDURE bot_ctf_goals (eid INTEGER) AS BEGIN END^
 CREATE OR ALTER PROCEDURE flag_return (eid INTEGER) AS BEGIN END^
+CREATE OR ALTER PROCEDURE ctf_hurt_carrier (targ INTEGER, attacker INTEGER) AS BEGIN END^
 
 -- ── utilities ─────────────────────────────────────────────────────────────
 CREATE OR ALTER PROCEDURE snd (eid INTEGER, chan SMALLINT, name VARCHAR(64), vol DOUBLE PRECISION, attn DOUBLE PRECISION)
@@ -1305,6 +1306,7 @@ BEGIN
     BEGIN
       UPDATE ents e SET e.rl_given = e.rl_given + MINVALUE(:take, :hp) WHERE e.id = :attacker AND e.classname = 'bot';
       EXECUTE PROCEDURE bot_w_damage(attacker, targ, mod_, MINVALUE(take, hp));
+      EXECUTE PROCEDURE ctf_hurt_carrier(targ, attacker);   -- (Team_CheckHurtCarrier)
     END
   END
   UPDATE ents e SET e.health = e.health - :take WHERE e.id = :targ RETURNING e.health INTO hp;

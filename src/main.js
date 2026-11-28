@@ -72,7 +72,7 @@ let lastFxId = 0;
 let frameNo = 0;
 let scores = [];
 const state = new FrameState();
-const settings = { map: 'q3dm1', detail: 'medium', sfx: 70, music: 40, musicMode: 'tracks', skill: 2, bots: 3, fov: 90, renderer: 'gl', glres: 'native', aspect: '4:3', brightness: 4, predict: true, fraglimit: 20, timelimit: 10, rotate: true, name: 'Player', model: 'sarge/default', rail: 4, gametype: 'ffa', team: 'auto', botai: 0, botguns: 0, chatModel: false, llm: 0, llmModel: LLM_MODELS[0][0], llmUrl: SERVER_DEFAULT.url, llmName: SERVER_DEFAULT.model, binds: {} };
+const settings = { map: 'q3dm1', detail: 'medium', sfx: 70, music: 40, musicMode: 'tracks', skill: 2, bots: 3, fov: 90, renderer: 'gl', glres: 'native', aspect: '4:3', brightness: 4, predict: true, fraglimit: 20, capturelimit: 8, timelimit: 10, rotate: true, name: 'Player', model: 'sarge/default', rail: 4, gametype: 'ffa', team: 'auto', botai: 0, botguns: 0, chatModel: false, llm: 0, llmModel: LLM_MODELS[0][0], llmUrl: SERVER_DEFAULT.url, llmName: SERVER_DEFAULT.model, binds: {} };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('firebird-quake3:settings') || '{}')); } catch { /* defaults */ }
 const saveSettings = () => { try { localStorage.setItem('firebird-quake3:settings', JSON.stringify(settings)); } catch { /* ignore */ } };
 const viewWidth = () => (settings.detail === 'high' ? 640 : settings.detail === 'low' ? 160 : 320);
@@ -342,7 +342,7 @@ async function startMap(name) {
   fillModelMenu();
   await setPlayerModel();
   await setPlayerColor();
-  await db.exec(`UPDATE game SET bot_rl = ${rlMode()}, bot_wsel = ${settings.botguns ? 1 : 0}`);
+  await db.exec(`UPDATE game SET bot_rl = ${rlMode()}, bot_wsel = ${settings.botguns ? 1 : 0}, capturelimit = ${settings.capturelimit | 0}`);
   await leadBots();
   renderer.setResources(res);
   renderer.particles = [];
@@ -1139,6 +1139,8 @@ const setLimit = (key, col) => (e) => {
 };
 $('fraglimit').value = String(settings.fraglimit);
 $('fraglimit').addEventListener('change', setLimit('fraglimit', 'fraglimit'));
+$('capturelimit').value = String(settings.capturelimit);
+$('capturelimit').addEventListener('change', setLimit('capturelimit', 'capturelimit'));
 $('timelimit').value = String(settings.timelimit);
 $('timelimit').addEventListener('change', setLimit('timelimit', 'timelimit'));
 $('rotate').checked = settings.rotate;

@@ -116,13 +116,20 @@ BEGIN
   EXECUTE PROCEDURE ctf_sound(2, tm, NULL);
 END^
 
--- Team_DroppedFlagThink: a dropped flag nobody touched for 30 seconds goes home
+-- Team_DroppedFlagThink: a dropped flag nobody touched for 30 seconds goes home. It is looked at twice a second
+-- till then, and goes home at once from where nobody could fetch it: a nodrop volume (G_RunItem frees an item
+-- there, and Team_FreeEntity sends a flag home), or under the world, where a pit without one lets it fall
 CREATE OR ALTER PROCEDURE flag_return (eid INTEGER)
 AS
-DECLARE cls VARCHAR(40);
+DECLARE cls VARCHAR(40); DECLARE x DOUBLE PRECISION; DECLARE y DOUBLE PRECISION; DECLARE z DOUBLE PRECISION; DECLARE due DOUBLE PRECISION;
 BEGIN
-  SELECT e.item FROM ents e WHERE e.id = :eid INTO cls;
+  SELECT e.item, e.x, e.y, e.z, e.wait_ FROM ents e WHERE e.id = :eid INTO cls, x, y, z, due;
   IF (cls IS NULL) THEN EXIT;
+  IF (now_() < due AND z > -60000 AND BIN_AND(point_contents(x, y, z), -2147483648) = 0) THEN
+  BEGIN
+    UPDATE ents e SET e.nextthink = now_() + 0.5e0 WHERE e.id = :eid;
+    EXIT;
+  END
   EXECUTE PROCEDURE ctf_return_flag(IIF(cls = 'team_CTF_redflag', 1, 2));
 END^
 
@@ -133,6 +140,7 @@ CREATE OR ALTER PROCEDURE ctf_touch_flag (item INTEGER, other INTEGER)
 AS
 DECLARE cls VARCHAR(40); DECLARE dropped SMALLINT; DECLARE ftm SMALLINT; DECLARE tm SMALLINT; DECLARE hp INTEGER; DECLARE ef INTEGER;
 DECLARE nm VARCHAR(32); DECLARE lim INTEGER; DECLARE rs INTEGER; DECLARE bs INTEGER; DECLARE tl SMALLINT; DECLARE otl SMALLINT;
+DECLARE mate INTEGER; DECLARE bonus INTEGER;
 BEGIN
   SELECT e.item, IIF(e.owner_id IS NULL, 0, 1) FROM ents e WHERE e.id = :item AND e.solid = 1 INTO cls, dropped;
   IF (cls IS NULL) THEN EXIT;
@@ -148,6 +156,7 @@ BEGIN
     BEGIN
       EXECUTE PROCEDURE say(nm || ' returned the ' || ctf_team_name(ftm) || ' flag!');
       EXECUTE PROCEDURE add_score(other, 1);                     -- CTF_RECOVERY_BONUS
+      UPDATE ents e SET e.ctf_returned = now_() WHERE e.id = :other;
       EXECUTE PROCEDURE ctf_reset_flag(ftm);
       EXECUTE PROCEDURE ctf_sound(2, ftm, NULL);
       EXIT;
@@ -157,6 +166,14 @@ BEGIN
     UPDATE ents e SET e.effects = BIN_AND(e.effects, BIN_NOT(393216)) WHERE e.id = :other;
     UPDATE game g SET g.red_score = g.red_score + IIF(:tm = 1, 1, 0), g.blue_score = g.blue_score + IIF(:tm = 2, 1, 0) WHERE g.id = 1;
     EXECUTE PROCEDURE add_score(other, 5);                       -- CTF_CAPTURE_BONUS
+    -- the assists: a teammate that sent the team's flag home in the last 10 seconds gets a frag
+    -- (CTF_RETURN_FLAG_ASSIST_BONUS), one that fragged the enemy's carrier in the last 10 seconds two
+    -- (CTF_FRAG_CARRIER_ASSIST_BONUS); and nobody of the other team is owed for a carrier it hurt
+    FOR SELECT e.id, IIF(e.ctf_returned + 10 > now_(), 1, 0) + IIF(e.ctf_fragged + 10 > now_(), 2, 0) FROM ents e
+         WHERE e.classname IN ('player', 'bot') AND e.pteam = :tm AND e.id <> :other AND (e.ctf_returned + 10 > now_() OR e.ctf_fragged + 10 > now_())
+         INTO mate, bonus DO
+      EXECUTE PROCEDURE add_score(mate, bonus);
+    UPDATE ents e SET e.ctf_hurt = -1000 WHERE e.classname IN ('player', 'bot') AND e.pteam <> :tm;
     EXECUTE PROCEDURE ctf_sound(3, tm, other);
     EXECUTE PROCEDURE ctf_reset_flag(1);                         -- Team_ResetFlags
     EXECUTE PROCEDURE ctf_reset_flag(2);
@@ -197,38 +214,82 @@ BEGIN
   EXECUTE PROCEDURE drop_item(eid, cls, 0, 0);
   SELECT FIRST 1 e.id FROM ents e WHERE e.classname = 'item' AND e.item = :cls AND e.owner_id = :eid ORDER BY e.id DESC INTO it;
   IF (it IS NULL) THEN EXECUTE PROCEDURE ctf_return_flag(tm);
-  ELSE UPDATE ents e SET e.think = 'flag_return', e.nextthink = now_() + 30 WHERE e.id = :it;
+  ELSE UPDATE ents e SET e.think = 'flag_return', e.nextthink = now_() + 0.5e0, e.wait_ = now_() + 30 WHERE e.id = :it;
 END^
 
--- Team_FragBonuses, its first part: two frags more for fragging the enemy's flag carrier
+-- Team_CheckHurtCarrier: who hurts the enemy's flag carrier is remembered for it, 8 seconds
+CREATE OR ALTER PROCEDURE ctf_hurt_carrier (targ INTEGER, attacker INTEGER)
+AS
+BEGIN
+  IF (attacker IS NULL OR attacker <= 0 OR ctf_carried(targ) = 0 OR on_same_team(attacker, targ) = 1) THEN EXIT;
+  UPDATE ents e SET e.ctf_hurt = now_() WHERE e.id = :attacker AND e.classname IN ('player', 'bot');
+END^
+
+-- Team_FragBonuses: what a frag is worth beyond itself. Two more for the enemy's flag carrier
+-- (CTF_FRAG_CARRIER_BONUS; the capture's assist is remembered). Else two for one that hurt our own carrier in the
+-- last 8 seconds (CTF_CARRIER_DANGER_PROTECT_BONUS), unless we carry a flag ourselves; else one for a frag at our
+-- flag, the victim or us within 1000 units and in sight of it (CTF_FLAG_DEFENSE_BONUS); else one for a frag near
+-- our carrier, the same way (CTF_CARRIER_PROTECT_BONUS). Quake III asks the PVS where this asks a line of sight.
 CREATE OR ALTER PROCEDURE ctf_frag_bonus (attacker INTEGER, victim INTEGER)
 AS
-DECLARE carrier INTEGER; DECLARE dt DOUBLE PRECISION; DECLARE atm SMALLINT;
+DECLARE carrier INTEGER; DECLARE dt DOUBLE PRECISION; DECLARE atm SMALLINT; DECLARE flag INTEGER; DECLARE hurt DOUBLE PRECISION;
+DECLARE ours INTEGER; DECLARE near SMALLINT;
 BEGIN
   IF (attacker IS NULL OR attacker <= 0 OR attacker = victim OR on_same_team(attacker, victim) = 1) THEN EXIT;
   SELECT g.ctf_carrier, g.time_ - g.ctf_drop_time FROM game g WHERE g.id = 1 AND g.gametype = 4 INTO carrier, dt;
-  IF (NOT ((carrier = victim AND dt < 0.2e0) OR ctf_carried(victim) <> 0)) THEN EXIT;
-  UPDATE game g SET g.ctf_carrier = NULL WHERE g.id = 1;
-  SELECT e.pteam FROM ents e WHERE e.id = :attacker INTO atm;
-  EXECUTE PROCEDURE add_score(attacker, 2);                      -- CTF_FRAG_CARRIER_BONUS
-  EXECUTE PROCEDURE say(chat_name(attacker) || ' fragged ' || ctf_team_name(3 - atm) || '''s flag carrier!');
+  SELECT e.pteam FROM ents e WHERE e.id = :attacker AND e.classname IN ('player', 'bot') INTO atm;
+  IF (atm IS NULL OR atm NOT IN (1, 2)) THEN EXIT;
+  IF ((carrier = victim AND dt < 0.2e0) OR ctf_carried(victim) <> 0) THEN
+  BEGIN
+    UPDATE game g SET g.ctf_carrier = NULL WHERE g.id = 1;
+    UPDATE ents e SET e.ctf_fragged = now_() WHERE e.id = :attacker;
+    UPDATE ents e SET e.ctf_hurt = -1000 WHERE e.classname IN ('player', 'bot') AND e.pteam = :atm;
+    EXECUTE PROCEDURE add_score(attacker, 2);
+    EXECUTE PROCEDURE say(chat_name(attacker) || ' fragged ' || ctf_team_name(3 - atm) || '''s flag carrier!');
+    EXIT;
+  END
+  SELECT e.ctf_hurt FROM ents e WHERE e.id = :victim INTO hurt;
+  IF (hurt + 8 > now_() AND ctf_carried(attacker) = 0) THEN
+  BEGIN
+    UPDATE ents e SET e.ctf_hurt = -1000 WHERE e.id = :victim;
+    EXECUTE PROCEDURE add_score(attacker, 2);
+    EXIT;
+  END
+  flag = ctf_base(atm);
+  SELECT IIF(EXISTS (SELECT 1 FROM ents f JOIN ents o ON o.id IN (:victim, :attacker)
+                      WHERE f.id = :flag AND (o.x - f.x) * (o.x - f.x) + (o.y - f.y) * (o.y - f.y) + (o.z - f.z) * (o.z - f.z) < 1000000 AND visible(f.id, o.id) = 1), 1, 0)
+    FROM rdb$database INTO near;
+  IF (near = 1) THEN
+  BEGIN
+    EXECUTE PROCEDURE add_score(attacker, 1);
+    EXIT;
+  END
+  ours = ctf_carrier(3 - atm);   -- (who of ours carries the enemy's flag)
+  IF (ours IS NOT NULL AND ours <> attacker) THEN
+  BEGIN
+    SELECT IIF(EXISTS (SELECT 1 FROM ents f JOIN ents o ON o.id IN (:victim, :attacker)
+                        WHERE f.id = :ours AND (o.x - f.x) * (o.x - f.x) + (o.y - f.y) * (o.y - f.y) + (o.z - f.z) * (o.z - f.z) < 1000000 AND visible(f.id, o.id) = 1), 1, 0)
+      FROM rdb$database INTO near;
+    IF (near = 1) THEN EXECUTE PROCEDURE add_score(attacker, 1);
+  END
 END^
 
 -- The bots' flag play, a small part of BotCTFSeekGoals and of the team leader's BotCTFOrders. A bot with the enemy
 -- flag takes it home (and stays about its base while its own flag is away). A flag lying dropped is gone for,
 -- its own to send it home and the enemy's to carry it on. Otherwise the team's bots are split as the leader would
 -- split them with both flags at their bases: one in two or three defends its base, two in five of a larger team,
--- and the others go for the enemy flag; a defender whose flag was taken is after the carrier. These goals are the
+-- and the others go for the enemy flag, or go with the teammate that has it; a defender whose flag was taken is
+-- after the carrier. These goals are the
 -- bot's own (ctf_goal 1) and give way to an order of the player's (chat.sql), which they take up again after.
 CREATE OR ALTER PROCEDURE bot_ctf_goals (eid INTEGER)
 AS
 DECLARE tm SMALLINT; DECLARE getid INTEGER; DECLARE defid INTEGER; DECLARE own SMALLINT; DECLARE t DOUBLE PRECISION;
 DECLARE mine INTEGER; DECLARE theirs INTEGER; DECLARE wget INTEGER; DECLARE wdef INTEGER; DECLARE n INTEGER; DECLARE idx INTEGER; DECLARE ndef INTEGER;
-DECLARE st_mine SMALLINT; DECLARE st_theirs SMALLINT; DECLARE carrier INTEGER; DECLARE odef INTEGER;
+DECLARE st_mine SMALLINT; DECLARE st_theirs SMALLINT; DECLARE carrier INTEGER; DECLARE odef INTEGER; DECLARE accid INTEGER; DECLARE wacc INTEGER;
 BEGIN
-  SELECT e.pteam, e.get_id, e.def_id, e.ctf_goal FROM ents e WHERE e.id = :eid AND e.classname = 'bot' AND e.health > 0 INTO tm, getid, defid, own;
+  SELECT e.pteam, e.get_id, e.def_id, e.ctf_goal, e.acc_id FROM ents e WHERE e.id = :eid AND e.classname = 'bot' AND e.health > 0 INTO tm, getid, defid, own, accid;
   IF (tm IS NULL OR tm NOT IN (1, 2)) THEN EXIT;
-  IF (own = 0 AND (getid IS NOT NULL OR defid IS NOT NULL)) THEN EXIT;   -- an order of the player's stands
+  IF (own = 0 AND (getid IS NOT NULL OR defid IS NOT NULL OR accid IS NOT NULL)) THEN EXIT;   -- an order of the player's stands
   t = now_();
   mine = ctf_base(tm); theirs = ctf_base(3 - tm);
   IF (mine IS NULL OR theirs IS NULL) THEN EXIT;
@@ -256,10 +317,16 @@ BEGIN
       ELSE wdef = mine;
     END
     ELSE IF (st_theirs = 0) THEN wget = theirs;
+    -- (a teammate has their flag: with it, as the leader's "accompany the flag carrier" would have it)
+    ELSE IF (st_theirs = 1) THEN wacc = ctf_carrier(3 - tm);
   END
   odef = IIF(own = 1, defid, NULL);
   UPDATE ents e SET e.get_id = :wget, e.get_until = :t + 60, e.def_id = :wdef, e.def_until = :t + 600,
-         e.def_away = IIF(:wdef IS NOT DISTINCT FROM :odef, e.def_away, 0), e.ctf_goal = IIF(:wget IS NULL AND :wdef IS NULL, 0, 1)
+         e.def_away = IIF(:wdef IS NOT DISTINCT FROM :odef, e.def_away, 0),
+         -- (accompanying without the talk of an order: nothing said on starting, nothing on arriving)
+         e.acc_id = :wacc, e.acc_by = :wacc, e.acc_until = :t + 600, e.acc_msg = IIF(:wacc IS NOT DISTINCT FROM e.acc_id, e.acc_msg, 0),
+         e.acc_arrived = IIF(:wacc IS NOT DISTINCT FROM e.acc_id, e.acc_arrived, 1),
+         e.ctf_goal = IIF(:wget IS NULL AND :wdef IS NULL AND :wacc IS NULL, 0, 1)
    WHERE e.id = :eid;
 END^
 

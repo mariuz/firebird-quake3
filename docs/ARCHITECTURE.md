@@ -367,9 +367,14 @@ sound, the lead state. Each tic:
    dropped, goes home for a frag (`CTF_RECOVERY_BONUS`), and at its base takes the enemy flag one carries
    for a capture: a point for the team (`add_score` adds frags to a team's score in team deathmatch only),
    five frags for the carrier, both flags home, "red leads" as the lead changes, and the match's end at
-   `game.capturelimit`. `toss_client_items` drops a dead carrier's flag as it drops a gun
-   (`ctf_drop_flag`), with `flag_return` for its think 30 seconds on (`Team_DroppedFlagThink`), and
-   `score_frag` gives who fragged a carrier two frags more (`ctf_frag_bonus`). `select_spawn` takes a
+   `game.capturelimit` (the page's *Captures*). `toss_client_items` drops a dead carrier's flag as it drops a gun
+   (`ctf_drop_flag`), with `flag_return` for its think: it looks twice a second and sends the flag home
+   after 30 seconds (`Team_DroppedFlagThink`), or at once from a `nodrop` volume or from under the world.
+   `score_frag` hands a frag to `ctf_frag_bonus`, which is `Team_FragBonuses`: two frags more for the
+   enemy's carrier, two for one that hurt our own carrier in the last 8 seconds (`t_damage` notes it:
+   `ctf_hurt_carrier`, `ents.ctf_hurt`), one for a frag within 1000 units and in sight of our flag or of
+   our carrier; and a capture gives a teammate one for having sent the flag home and two for having
+   fragged their carrier within the 10 seconds before (`ctf_returned`, `ctf_fragged`). `select_spawn` takes a
    team's own spots (`team_CTF_redspawn`, `team_CTF_redplayer` and the blue ones), which `spawn_map_ents`
    keeps in this game only. The team sounds are chosen by the listener's team where they are queued
    (`ctf_sound`), as the client chooses them. `frame_all` adds a row of kind 13 with the two flags' states
@@ -379,7 +384,8 @@ sound, the lead state. Each tic:
    the base while their own flag is away); a flag lying dropped is gone for; else the team's bots are split,
    one in two or three defending the base and the others going for the enemy flag, through the same
    `get_id` and `def_id` an order of the player's uses (an order stands, `ents.ctf_goal` telling the two
-   apart); a defender whose flag was taken is after the carrier. The flags' models, icons and sounds are
+   apart); a defender whose flag was taken is after the carrier, and an attacker whose teammate has their
+   flag goes with that teammate (`acc_id`, the accompanying of an order without its talk). The flags' models, icons and sounds are
    not in the demo's pak: `scripts/fetch-maps.mjs` writes them from OpenArena into `public/pak/ctf.pk3`,
    which the page and the tests put under the demo's pak, with eight of OpenArena's capture the flag arenas
    in the map packs. Getting the bots to the flag found a fault in the waypoint builder: `wp_walkable`'s

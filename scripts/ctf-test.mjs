@@ -90,7 +90,7 @@ await god(false);
 await db.exec(`EXECUTE PROCEDURE t_damage(${pe}, ${blue[0].ID}, ${blue[0].ID}, 1000, 0, 0, 2)`);
 await god(true);
 st = await status();
-const [dropped] = await q('SELECT e.id, e.x, e.y, e.z, e.think, e.nextthink - now_() left_ FROM ents e WHERE e.id = ctf_dropped(2)');
+const [dropped] = await q('SELECT e.id, e.x, e.y, e.z, e.think, e.wait_ - now_() left_ FROM ents e WHERE e.id = ctf_dropped(2)');
 const [killer] = await q(`SELECT frags FROM ents WHERE id = ${blue[0].ID}`);
 assert(st.B === 2 && dropped && dropped.THINK.trim() === 'flag_return' && Math.abs(dropped.LEFT_ - 30) < 0.2 && (await q(`SELECT ctf_carried(${pe}) c FROM rdb$database`))[0].C === 0
   && killer.FRAGS === 3 && (await said()).some((m) => /fragged RED's flag carrier!/.test(m)),
@@ -116,10 +116,70 @@ await tic(2);
 await god(false);
 await db.exec(`EXECUTE PROCEDURE t_damage(${pe}, ${pe}, ${pe}, 1000, 0, 0, 20)`);
 await god(true);
-await db.exec('UPDATE ents e SET e.nextthink = now_() + 0.1 WHERE e.id = ctf_dropped(2)');
-await tic(4);
+await db.exec('UPDATE ents e SET e.wait_ = now_() + 0.1 WHERE e.id = ctf_dropped(2)');
+await tic(14);
 st = await status();
 assert(st.B === 0 && (await said()).some((m) => m === 'The BLUE flag has returned!'), 'a dropped flag nobody touches goes home when its time is up: "The BLUE flag has returned!"');
+
+// a flag dropped where nobody could fetch it (a nodrop volume, or under the world) goes home at once
+if ((await q('SELECT deadflag d FROM ents WHERE id = ' + pe))[0].D) await db.exec('EXECUTE PROCEDURE player_respawn');
+await god(true);
+await put(pe, blueFlag);
+await tic(2);
+await god(false);
+await db.exec(`EXECUTE PROCEDURE t_damage(${pe}, ${pe}, ${pe}, 1000, 0, 0, 20)`);
+await god(true);
+const [fallen] = await q('SELECT e.nextthink - now_() nt, e.wait_ - now_() due FROM ents e WHERE e.id = ctf_dropped(2)');
+await db.exec('UPDATE ents e SET e.z = -70000, e.vz = 0, e.movetype = 0 WHERE e.id = ctf_dropped(2)');
+await tic(14);
+assert(fallen && fallen.NT <= 0.51 && Math.abs(fallen.DUE - 30) < 0.2 && (await status()).B === 0, 'a dropped flag is looked at twice a second: fallen out of the world it is home at once, not in 30 seconds');
+
+// the smaller bonuses (Team_FragBonuses) and the capture's assists
+if ((await q('SELECT deadflag d FROM ents WHERE id = ' + pe))[0].D) await db.exec('EXECUTE PROCEDURE player_respawn');
+await god(true);
+const frags = async (id) => (id === pe ? (await q('SELECT frags f FROM player'))[0].F : (await q(`SELECT frags f FROM ents WHERE id = ${id}`))[0].F);
+const kill = async (victim) => { await db.exec(`UPDATE ents SET health = 100, deadflag = 0, takedamage = 2, flags = BIN_AND(flags, BIN_NOT(16)) WHERE id = ${victim}`); await db.exec(`EXECUTE PROCEDURE t_damage(${victim}, ${pe}, ${pe}, 1000, 0, 0, 2)`); };
+const redBot = red.find((e) => e.CLASSNAME.trim() === 'bot');
+// an enemy fragged at our flag: one more for the defence
+await put(pe, { X: redFlag.X - 300, Y: redFlag.Y, Z: redFlag.Z });
+await put(blue[0].ID, { X: redFlag.X + 90, Y: redFlag.Y, Z: redFlag.Z + 10 });
+let f0b = await frags(pe);
+await kill(blue[0].ID);
+const defence = (await frags(pe)) - f0b;
+// one that hurt our flag carrier in the last 8 seconds, fragged far from the flag: two more
+await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144) WHERE id = ${redBot.ID}`);
+await db.exec(`UPDATE ents SET flags = BIN_AND(flags, BIN_NOT(16)), takedamage = 2 WHERE id = ${redBot.ID}`);
+await db.exec(`UPDATE ents SET health = 100, deadflag = 0 WHERE id = ${blue[1].ID}`);
+await put(blue[1].ID, mid);
+await put(pe, { X: mid.X, Y: mid.Y + 4000, Z: mid.Z });
+await put(redBot.ID, { X: mid.X, Y: mid.Y - 4000, Z: mid.Z });
+await db.exec(`EXECUTE PROCEDURE t_damage(${redBot.ID}, ${blue[1].ID}, ${blue[1].ID}, 5, 0, 0, 2)`);
+const [hurt] = await q(`SELECT now_() - ctf_hurt h FROM ents WHERE id = ${blue[1].ID}`);
+f0b = await frags(pe);
+await kill(blue[1].ID);
+const danger = (await frags(pe)) - f0b;
+// the capture's assists: our teammate carries their flag in; we sent ours home and fragged their carrier just before
+await db.exec(`UPDATE ents SET ctf_returned = now_() - 3, ctf_fragged = now_() - 5 WHERE id = ${pe}`);
+f0b = await frags(pe);
+const rb0 = await frags(redBot.ID);
+await db.exec(`UPDATE ents SET x = ${redFlag.X}, y = ${redFlag.Y}, z = ${redFlag.Z + 10}, vx = 0, vy = 0, vz = 0 WHERE id = ${redBot.ID}`);
+await db.exec(`EXECUTE PROCEDURE ctf_touch_flag(${redFlag.ID}, ${redBot.ID})`);
+const assist = (await frags(pe)) - f0b, capBot = (await frags(redBot.ID)) - rb0;
+assert(defence === 2 && hurt.H < 1 && danger === 3 && assist === 3 && capBot === 5,
+  `the bonuses: a frag at our flag is worth ${defence} (one for the defence), of one that just hurt our carrier ${danger} (two more), and a teammate's capture ${assist} to us (one for the flag we sent home, two for the carrier we fragged) and ${capBot} to it`);
+await db.exec(`UPDATE game SET red_score = ${1}, blue_score = 0`);
+
+// a teammate with their flag is gone with: the attackers accompany the carrier
+await db.exec("UPDATE ents SET health = 100, deadflag = 0, enemy_id = NULL WHERE classname = 'bot' AND health <= 0");
+await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144) WHERE id = ${redBot.ID}`);
+await db.exec(`UPDATE ents SET solid = 0, alpha = 1 WHERE id = ${blueFlag.ID}`);
+for (const b of await q("SELECT id FROM ents WHERE classname = 'bot' ORDER BY id")) await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${b.ID})`);
+const escort = await q(`SELECT e.id, e.acc_id, e.get_id, e.def_id FROM ents e WHERE e.classname = 'bot' AND e.pteam = 1 AND e.id <> ${redBot.ID} ORDER BY e.id`);
+const [carr] = await q(`SELECT e.get_id, e.def_id FROM ents e WHERE e.id = ${redBot.ID}`);
+assert(carr.GET_ID === redFlag.ID && escort.some((b) => b.ACC_ID === redBot.ID) && escort.every((b) => b.ACC_ID === redBot.ID || b.DEF_ID === redFlag.ID),
+  `a teammate has their flag: it makes for our base, and the attackers go with it (${escort.filter((b) => b.ACC_ID === redBot.ID).length} of ${escort.length}; the defender stays)`);
+await db.exec('EXECUTE PROCEDURE ctf_reset_flag(1)'); await db.exec('EXECUTE PROCEDURE ctf_reset_flag(2)');
+await db.exec("UPDATE ents SET acc_id = NULL, get_id = NULL, def_id = NULL, ctf_goal = 0 WHERE classname = 'bot'");
 
 // the bots' flag play: with both flags home one of each team's bots defends its base and the others go for the
 // enemy flag; one of them takes it and brings it home
