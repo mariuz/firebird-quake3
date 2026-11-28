@@ -84,18 +84,26 @@ console.log(`(loaded in ${ms.toFixed(0)} ms)`);
 const maxId = (await q('SELECT MAX(id) m FROM ents'))[0].M;
 // (alive, invulnerable and with the rocket launcher: its rockets are new entities)
 if ((await q('SELECT e.deadflag d FROM player p JOIN ents e ON e.id = p.ent_id'))[0].D) await db.exec('EXECUTE PROCEDURE player_respawn');
-await db.exec('UPDATE player SET weapons = 511, weapon = 16, rockets = 50, pending_weapon = 0 WHERE id = 1');
+// (and no change of weapon under way: saved a moment after a gun was picked up, the one in hand was going down
+// for it, and with the pending one cleared here the change ended with no gun at all: no rocket in three seconds,
+// one run in twenty)
+await db.exec('UPDATE player SET weapons = 511, weapon = 16, rockets = 50, pending_weapon = 0, weaponstate = 0, weapon_time = 0 WHERE id = 1');
 await db.exec('UPDATE ents SET flags = BIN_OR(flags, 16) WHERE id = (SELECT ent_id FROM player)');
 let err = null, newer = 0;
-// (counted every tic: a rocket into a near wall is gone the next)
+// (counted every tic, and by the ids given out: a rocket into a wall the player stands against is gone within
+// the tic it was fired in, and counting the entities alone found none, one run in twenty, when the save had
+// left the player with its nose to a wall)
 try {
   for (let i = 0; i < 60; i++) {
     await tic(1, 0.3, 2, i % 6 < 2 ? 1 : 0);
     newer = Math.max(newer, (await q(`SELECT COUNT(*) n FROM ents WHERE id > ${maxId}`))[0].N);
   }
 } catch (e) { err = e.message; }
+const [after3] = await q('SELECT p.rockets, GEN_ID(ent_seq, 0) seq FROM player p');
+const fired = 50 - after3.ROCKETS, given = after3.SEQ - maxId;
+if (!fired) console.log('no rocket fired; the player:', JSON.stringify((await q('SELECT p.weapon, p.weapons, p.rockets, p.pending_weapon, p.weaponstate, p.weapon_time, p.spectator, p.attack_finished, e.health, e.deadflag, e.flags, g.time_, g.match_over, g.warmup_end FROM player p JOIN ents e ON e.id = p.ent_id CROSS JOIN game g'))[0]));
 const [g] = await q('SELECT tic, time_ FROM game');
-assert(!err && newer > 0 && g.TIME_ > save.time + 2.9, `played on after the load: ${err ?? `3 s more (time ${g.TIME_.toFixed(2)}), new entities past the saved ids (${newer} at once)`}`);
+assert(!err && fired >= 2 && given >= fired && g.TIME_ > save.time + 2.9, `played on after the load: ${err ?? `3 s more (time ${g.TIME_.toFixed(2)}), ${fired} rockets fired, the ids given out ${given} past the saved ones (${newer} newer entities there at once)`}`);
 
 console.log(failed ? `${failed} FAILED` : 'all good');
 process.exit(failed ? 1 : 0);
