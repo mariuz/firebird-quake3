@@ -372,8 +372,10 @@ BEGIN
   tn = now_();
   SELECT COALESCE(p.follow_id, -1) FROM player p WHERE p.id = 1 INTO fid;   -- the one followed is not drawn: we are behind its eyes
   FOR SELECT e.id, e.model_id, e.frame, e.weapon,
-             -- the medal over the head for two seconds: 8192 excellent, 16384 gauntlet, 32768 impressive
-             e.effects + IIF(e.award > 0 AND e.award_time > :tn - 2, CASE e.award WHEN 1 THEN 8192 WHEN 2 THEN 32768 WHEN 3 THEN 16384 ELSE 0 END, 0)
+             -- the medal over the head for two seconds: 8192 excellent, 16384 gauntlet, 32768 impressive, and capture
+             -- the flag's 524288 capture, 1048576 assist, 2097152 defence
+             e.effects + IIF(e.award > 0 AND e.award_time > :tn - 2, CASE e.award WHEN 1 THEN 8192 WHEN 2 THEN 32768 WHEN 3 THEN 16384
+                                                                                  WHEN 4 THEN 524288 WHEN 5 THEN 1048576 WHEN 6 THEN 2097152 ELSE 0 END, 0)
                        + IIF(e.waterlevel > 0 AND e.movetype IN (9, 10) AND e.classname <> 'item' AND BIN_AND(e.watertype, 32) <> 0, 65536, 0)   -- a missile in water
                        + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND COALESCE(e.quad_finished, 0) > :tn AND BIN_AND(e.effects, 512) = 0, 512, 0)   -- EF_QUAD: its blue light
                        -- the other powerups a bot carries, for their shells and the haste's smoke: 256 invisible,

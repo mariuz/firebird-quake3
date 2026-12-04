@@ -215,6 +215,9 @@ if (!wanted.length) fs.writeFileSync(path.join(outDir, 'index.json'), JSON.strin
     }
   }
   for (const i of ['iconf_red1', 'iconf_red2', 'iconf_red3', 'iconf_blu1', 'iconf_blu2', 'iconf_blu3']) addImage(`icons/${i}`);
+  // (the medals of a capture, an assist and a defence, and what the announcer says for the last two)
+  for (const m of ['capture', 'assist', 'defend']) addImage(`menu/medals/medal_${m}`);
+  for (const f of ['sound/feedback/assist.wav', 'sound/feedback/defense.wav']) if (paks.has(f)) files.add(f);
   for (const s of ['flagcapture_opponent', 'flagcapture_yourteam', 'flagreturn_opponent', 'flagreturn_yourteam', 'flagtaken_opponent', 'flagtaken_yourteam',
     'voc_enemy_flag', 'voc_team_flag', 'voc_you_flag', 'voc_red_returned', 'voc_blue_returned', 'voc_red_scores', 'voc_blue_scores']) {
     if (paks.has(`sound/teamplay/${s}.wav`)) files.add(`sound/teamplay/${s}.wav`);

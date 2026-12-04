@@ -77,6 +77,8 @@ await put(pe, redFlag);
 s = await tic(2);
 st = await status();
 const [f1] = await q('SELECT frags FROM player');
+const award = async (id) => (await q(`SELECT award a, now_() - award_time t FROM ents WHERE id = ${id}`))[0];
+const capMedal = await award(pe);
 assert(s.RED_SCORE === 1 && s.BLUE_SCORE === 0 && f1.FRAGS === f0.FRAGS + 5 && st.R === 0 && st.B === 0 && (await q(`SELECT ctf_carried(${pe}) c FROM rdb$database`))[0].C === 0
   && (await q(`SELECT solid FROM ents WHERE id = ${blueFlag.ID}`))[0].SOLID === 1 && (await said()).some((m) => /captured the BLUE flag!/.test(m))
   && (await sounds(snd0)).includes('flagcapture_yourteam') && (await sounds(snd0)).includes('voc_red_scores'),
@@ -144,8 +146,10 @@ const redBot = red.find((e) => e.CLASSNAME.trim() === 'bot');
 await put(pe, { X: redFlag.X - 300, Y: redFlag.Y, Z: redFlag.Z });
 await put(blue[0].ID, { X: redFlag.X + 90, Y: redFlag.Y, Z: redFlag.Z + 10 });
 let f0b = await frags(pe);
+const sndD = await lastSound();
 await kill(blue[0].ID);
 const defence = (await frags(pe)) - f0b;
+const defMedal = await award(pe), defSound = (await sounds(sndD)).includes('sound/feedback/defense');
 // one that hurt our flag carrier in the last 8 seconds, fragged far from the flag: two more
 await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144) WHERE id = ${redBot.ID}`);
 await db.exec(`UPDATE ents SET flags = BIN_AND(flags, BIN_NOT(16)), takedamage = 2 WHERE id = ${redBot.ID}`);
@@ -162,9 +166,15 @@ const danger = (await frags(pe)) - f0b;
 await db.exec(`UPDATE ents SET ctf_returned = now_() - 3, ctf_fragged = now_() - 5 WHERE id = ${pe}`);
 f0b = await frags(pe);
 const rb0 = await frags(redBot.ID);
+const sndA = await lastSound();
 await db.exec(`UPDATE ents SET x = ${redFlag.X}, y = ${redFlag.Y}, z = ${redFlag.Z + 10}, vx = 0, vy = 0, vz = 0 WHERE id = ${redBot.ID}`);
 await db.exec(`EXECUTE PROCEDURE ctf_touch_flag(${redFlag.ID}, ${redBot.ID})`);
 const assist = (await frags(pe)) - f0b, capBot = (await frags(redBot.ID)) - rb0;
+const asMedal = await award(pe), botMedal = await award(redBot.ID), asSound = (await sounds(sndA)).includes('sound/feedback/assist');
+const botRow = (await frame()).find((r) => r[0] === 2 && r[1] === redBot.ID);   // (when it is in view, the frame has its medal's bit)
+const overHead = (await q(`SELECT e.id, BIN_AND(e.effects, 3670016) m FROM ents e WHERE e.id IN (${pe}, ${redBot.ID})`));
+assert(capMedal.A === 4 && capMedal.T < 1 && (!botRow || (botRow[5] & 524288) !== 0) && defMedal.A === 6 && defSound && asMedal.A === 5 && asSound && botMedal.A === 4 && overHead.every((r) => r.M === 0),
+  `the medals: a capture's (${capMedal.A}), a defence's (${defMedal.A}, "defense" said), an assist's (${asMedal.A}, "assist" said), the capturing bot's (${botMedal.A}); none kept in the entity's own effects`);
 assert(defence === 2 && hurt.H < 1 && danger === 3 && assist === 3 && capBot === 5,
   `the bonuses: a frag at our flag is worth ${defence} (one for the defence), of one that just hurt our carrier ${danger} (two more), and a teammate's capture ${assist} to us (one for the flag we sent home, two for the carrier we fragged) and ${capBot} to it`);
 await db.exec(`UPDATE game SET red_score = ${1}, blue_score = 0`);

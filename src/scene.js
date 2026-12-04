@@ -1154,7 +1154,8 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
         if (fid) r.drawMd3(res.models.get(fid).mdl, 0, at.origin, at.axis, null, light);
       }
       // a fresh reward floats over the head (CG_PlayerSprites, CG_PlayerFloatSprite)
-      const medal = e.effects & 8192 ? 'excellent' : e.effects & 32768 ? 'impressive' : e.effects & 16384 ? 'gauntlet' : null;
+      const medal = e.effects & 8192 ? 'excellent' : e.effects & 32768 ? 'impressive' : e.effects & 16384 ? 'gauntlet'
+        : e.effects & 524288 ? 'capture' : e.effects & 1048576 ? 'assist' : e.effects & 2097152 ? 'defend' : null;
       if (medal && !isCorpse) r.drawSprite(`menu/medals/medal_${medal}`, [e.x, e.y, e.z + 48], 20, 'blend');
       continue;
     }

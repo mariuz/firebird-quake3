@@ -374,7 +374,11 @@ sound, the lead state. Each tic:
    enemy's carrier, two for one that hurt our own carrier in the last 8 seconds (`t_damage` notes it:
    `ctf_hurt_carrier`, `ents.ctf_hurt`), one for a frag within 1000 units and in sight of our flag or of
    our carrier; and a capture gives a teammate one for having sent the flag home and two for having
-   fragged their carrier within the 10 seconds before (`ctf_returned`, `ctf_fragged`). `select_spawn` takes a
+   fragged their carrier within the 10 seconds before (`ctf_returned`, `ctf_fragged`). Where `g_team.c` sets
+   `EF_AWARD_CAP`, `EF_AWARD_ASSIST` and `EF_AWARD_DEFEND` these call `give_award` with kinds 4, 5 and 6, the
+   same reward as an excellent: the medal over the head for two seconds (`frame_all`'s bits 524288, 1048576
+   and 2097152, added for the frame and never stored), on the player's HUD for three, and the announcer's
+   "assist" or "defense" (a capture has the team's sound already). `select_spawn` takes a
    team's own spots (`team_CTF_redspawn`, `team_CTF_redplayer` and the blue ones), which `spawn_map_ents`
    keeps in this game only. The team sounds are chosen by the listener's team where they are queued
    (`ctf_sound`), as the client chooses them. `frame_all` adds a row of kind 13 with the two flags' states

@@ -25,7 +25,7 @@ has no ladders.
 
 | Gap | Notes |
 | --- | --- |
-| **Gametypes** | free-for-all, tournament, team deathmatch and capture the flag (see §8). Of capture the flag: the medals of a capture, an assist and a defence (the demo's pak has no art for them), the team overlay and `target_location`'s places, and of the bots' flag play `BotCTFOrders`'s finer cases (how many defend by how the flags stand, the retreat with the flag); the defence bonuses ask a line of sight where Quake III asks the PVS. The demo's pak has no capture the flag arena, the full game's has; eight of OpenArena's are hosted. Teammates have no friend marker over their heads (`cg_drawFriend`: the demo pak lacks `sprites/friend1.tga`) |
+| **Gametypes** | free-for-all, tournament, team deathmatch and capture the flag (see §8). Of capture the flag: the count beside a capture's, an assist's or a defence's medal (each is shown alone; `PERS_CAPTURES` and its kin are not kept), the team overlay and `target_location`'s places, and of the bots' flag play `BotCTFOrders`'s finer cases (how many defend by how the flags stand, the retreat with the flag); the defence bonuses ask a line of sight where Quake III asks the PVS. The demo's pak has no capture the flag arena, the full game's has; eight of OpenArena's are hosted. Teammates have no friend marker over their heads (`cg_drawFriend`: the demo pak lacks `sprites/friend1.tga`) |
 | **`misc_model`** | skipped at spawn (q3map bakes the demo's into the BSP); the portal entities are read by the page from the map's entities, not spawned |
 | **`target_laser`** | not spawned (none in the demo maps nor the hosted arenas); `shooter_*` and `target_push` are here (OpenArena's oa_dm2 fires its shooters) |
 | **Grappling hook** | not in Quake III's arenas; nothing to do |
@@ -121,7 +121,7 @@ teammates alone and holding fire with one in the way, the HUD's two scores and t
 flags at their bases and each team's spawn points, an enemy flag taken by touch and carried on the back with its glow, a capture
 at one's own flag for a point and five frags, a carrier's death dropping the flag for 30 seconds, a teammate's touch sending
 it home for a frag, a flag fallen into a `nodrop` volume or out of the world going home at once, `Team_FragBonuses`'s frags for
-fragging a carrier, one that hurt our carrier, or anyone at our flag or by our carrier, the capture's assists, the capturelimit (the page's *Captures*), the announcer's team sounds, the flags' state beside
+fragging a carrier, one that hurt our carrier, or anyone at our flag or by our carrier, the capture's assists, the medals of a capture, an assist and a defence over the head and on the HUD with the announcer's "assist" and "defense" (OpenArena's pictures and voice), the capturelimit (the page's *Captures*), the announcer's team sounds, the flags' state beside
 the HUD's scores, and bots that split into a defender and attackers, fetch the flag, bring it home and go with a teammate that has it: `npm run test:ctf`);
 the tournament (`GT_TOURNAMENT`: two play and the rest wait as spectators in the
 order they came, "waiting for players" and the countdown when both are there, wins and losses, the

@@ -166,13 +166,17 @@ BEGIN
     UPDATE ents e SET e.effects = BIN_AND(e.effects, BIN_NOT(393216)) WHERE e.id = :other;
     UPDATE game g SET g.red_score = g.red_score + IIF(:tm = 1, 1, 0), g.blue_score = g.blue_score + IIF(:tm = 2, 1, 0) WHERE g.id = 1;
     EXECUTE PROCEDURE add_score(other, 5);                       -- CTF_CAPTURE_BONUS
+    EXECUTE PROCEDURE give_award(other, 4);                      -- EF_AWARD_CAP
     -- the assists: a teammate that sent the team's flag home in the last 10 seconds gets a frag
     -- (CTF_RETURN_FLAG_ASSIST_BONUS), one that fragged the enemy's carrier in the last 10 seconds two
     -- (CTF_FRAG_CARRIER_ASSIST_BONUS); and nobody of the other team is owed for a carrier it hurt
     FOR SELECT e.id, IIF(e.ctf_returned + 10 > now_(), 1, 0) + IIF(e.ctf_fragged + 10 > now_(), 2, 0) FROM ents e
          WHERE e.classname IN ('player', 'bot') AND e.pteam = :tm AND e.id <> :other AND (e.ctf_returned + 10 > now_() OR e.ctf_fragged + 10 > now_())
          INTO mate, bonus DO
+    BEGIN
       EXECUTE PROCEDURE add_score(mate, bonus);
+      EXECUTE PROCEDURE give_award(mate, 5);                     -- EF_AWARD_ASSIST
+    END
     UPDATE ents e SET e.ctf_hurt = -1000 WHERE e.classname IN ('player', 'bot') AND e.pteam <> :tm;
     EXECUTE PROCEDURE ctf_sound(3, tm, other);
     EXECUTE PROCEDURE ctf_reset_flag(1);                         -- Team_ResetFlags
@@ -253,6 +257,7 @@ BEGIN
   BEGIN
     UPDATE ents e SET e.ctf_hurt = -1000 WHERE e.id = :victim;
     EXECUTE PROCEDURE add_score(attacker, 2);
+    EXECUTE PROCEDURE give_award(attacker, 6);                   -- EF_AWARD_DEFEND
     EXIT;
   END
   flag = ctf_base(atm);
@@ -262,6 +267,7 @@ BEGIN
   IF (near = 1) THEN
   BEGIN
     EXECUTE PROCEDURE add_score(attacker, 1);
+    EXECUTE PROCEDURE give_award(attacker, 6);
     EXIT;
   END
   ours = ctf_carrier(3 - atm);   -- (who of ours carries the enemy's flag)
@@ -270,7 +276,11 @@ BEGIN
     SELECT IIF(EXISTS (SELECT 1 FROM ents f JOIN ents o ON o.id IN (:victim, :attacker)
                         WHERE f.id = :ours AND (o.x - f.x) * (o.x - f.x) + (o.y - f.y) * (o.y - f.y) + (o.z - f.z) * (o.z - f.z) < 1000000 AND visible(f.id, o.id) = 1), 1, 0)
       FROM rdb$database INTO near;
-    IF (near = 1) THEN EXECUTE PROCEDURE add_score(attacker, 1);
+    IF (near = 1) THEN
+    BEGIN
+      EXECUTE PROCEDURE add_score(attacker, 1);
+      EXECUTE PROCEDURE give_award(attacker, 6);
+    END
   END
 END^
 

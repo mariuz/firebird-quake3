@@ -130,8 +130,10 @@ AS
 BEGIN
   UPDATE ents e SET e.award = :kind, e.award_time = now_(), e.n_excellent = e.n_excellent + IIF(:kind = 1, 1, 0),
          e.n_impressive = e.n_impressive + IIF(:kind = 2, 1, 0), e.n_gauntlet = e.n_gauntlet + IIF(:kind = 3, 1, 0) WHERE e.id = :eid;
-  IF (eid = player_ent()) THEN
-    EXECUTE PROCEDURE snd_local(TRIM(CASE kind WHEN 1 THEN 'sound/feedback/excellent.wav' WHEN 2 THEN 'sound/feedback/impressive.wav' ELSE 'sound/feedback/humiliation.wav' END));
+  -- (capture the flag's: 4 a capture, which has the team's capture sound already, 5 an assist, 6 a defence)
+  IF (eid = player_ent() AND kind <> 4) THEN
+    EXECUTE PROCEDURE snd_local(TRIM(CASE kind WHEN 1 THEN 'sound/feedback/excellent.wav' WHEN 2 THEN 'sound/feedback/impressive.wav' WHEN 5 THEN 'sound/feedback/assist.wav'
+                                               WHEN 6 THEN 'sound/feedback/defense.wav' ELSE 'sound/feedback/humiliation.wav' END));
 END^
 
 CREATE OR ALTER FUNCTION model_by_name (name VARCHAR(64)) RETURNS INTEGER
