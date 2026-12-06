@@ -136,6 +136,37 @@ BEGIN
                                                WHEN 6 THEN 'sound/feedback/defense.wav' ELSE 'sound/feedback/humiliation.wav' END));
 END^
 
+-- Team_GetLocation: the place a player is at is the nearest target_location in the PVS of where it stands
+-- (NULL: none, "unknown" on the overlay)
+CREATE OR ALTER FUNCTION team_location (eid INTEGER) RETURNS INTEGER
+AS
+DECLARE px DOUBLE PRECISION; DECLARE py DOUBLE PRECISION; DECLARE pz DOUBLE PRECISION; DECLARE pvs VARCHAR(2048) CHARACTER SET ASCII;
+DECLARE best INTEGER;
+BEGIN
+  SELECT e.x, e.y, e.z, l.pvs FROM ents e JOIN leaves l ON l.id = e.leaf WHERE e.id = :eid INTO px, py, pz, pvs;
+  IF (px IS NULL) THEN RETURN NULL;
+  SELECT FIRST 1 o.id FROM locations o
+   WHERE pvs_visible(:pvs, o.cluster) = 1
+   ORDER BY (o.x - :px) * (o.x - :px) + (o.y - :py) * (o.y - :py) + (o.z - :pz) * (o.z - :pz)
+    INTO best;
+  RETURN best;
+END^
+
+-- the same, looked up once a second (TEAM_LOCATION_UPDATE_TIME), or at once when the clock went back (a
+-- demo sought, a game loaded)
+CREATE OR ALTER PROCEDURE team_loc_cached (eid INTEGER) RETURNS (loc INTEGER)
+AS
+DECLARE t DOUBLE PRECISION; DECLARE tn DOUBLE PRECISION;
+BEGIN
+  tn = now_();
+  SELECT c.loc_id, c.t FROM team_locs c WHERE c.eid = :eid INTO loc, t;
+  IF (t IS NULL OR tn - t >= 1 OR tn < t) THEN
+  BEGIN
+    loc = team_location(eid);
+    UPDATE OR INSERT INTO team_locs (eid, loc_id, t) VALUES (:eid, :loc, :tn) MATCHING (eid);
+  END
+END^
+
 CREATE OR ALTER FUNCTION model_by_name (name VARCHAR(64)) RETURNS INTEGER
 AS
 DECLARE id INTEGER;
@@ -1752,6 +1783,8 @@ DECLARE mnx DOUBLE PRECISION; DECLARE mny DOUBLE PRECISION; DECLARE mnz DOUBLE P
 DECLARE kind CHAR(1); DECLARE n1 VARCHAR(64); DECLARE n3 VARCHAR(64); DECLARE skyname VARCHAR(64);
 BEGIN
   SELECT g.gametype FROM game g WHERE g.id = 1 INTO gt;
+  DELETE FROM locations;
+  DELETE FROM team_locs;
   FOR SELECT m.id, m.classname, m.targetname, m.target, m.team, m.model, m.ox, m.oy, m.oz, m.angle, m.apitch, m.ayaw, m.aroll,
              m.spawnflags, m.message, m.wait_, m.delay, m.random_, m.speed, m.lip, m.height, m.health, m.dmg, m.count_, m.noise, m.phase, m.gravity, m.music, m.notfree,
              m.notteam, m.gametype
@@ -1785,6 +1818,11 @@ BEGIN
     END
     -- "angles" overrides "angle"
     IF (ay IS NOT NULL AND ang IS NULL) THEN ang = ay;
+    -- SP_target_location: a place's name for the team overlay (the first is the configstrings' number 1)
+    IF (cls = 'target_location' AND msg IS NOT NULL AND TRIM(msg) <> '') THEN
+      INSERT INTO locations (id, x, y, z, cluster, message, color)
+        VALUES ((SELECT COALESCE(MAX(o.id), 0) + 1 FROM locations o), :ox, :oy, :oz, (SELECT l.cluster FROM leaves l WHERE l.id = point_leaf(:ox, :oy, :oz)),
+                SUBSTRING(TRIM(:msg) FROM 1 FOR 64), MAXVALUE(0, MINVALUE(7, COALESCE(:cnt, 0))));
     IF (cls IN ('light', 'misc_model', 'func_group', 'target_location', 'info_player_intermission', 'team_CTF_redplayer', 'team_CTF_blueplayer', 'team_CTF_redspawn', 'team_CTF_bluespawn', 'item_botroam', 'misc_portal_surface', 'misc_portal_camera')) THEN CONTINUE;
 
     EXECUTE PROCEDURE spawn_ent(cls, ox, oy, oz) RETURNING_VALUES eid;

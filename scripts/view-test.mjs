@@ -10,7 +10,7 @@ import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, fly
 import { Renderer, tagTransform, mulAxis, anglesAxis, yawAxis, animLerp, lerpFrames, nearFrame, autospriteQuads, fogST, fogFactor, md3Lod, entityFog, clipFace, polyFog, fogFade } from '../src/renderer.js';
 import { parseDeform, waveValue, deformVertex, envTexCoords, parseShaderScript, surfaceLook, shellMesh, eyeInModel, stageBrightness, stageTcMatrix, stageColor, stageAlpha, shaderStages, fogAdjust, blendFogAdjust, specularAlpha, SPECULAR_LIGHT } from '../src/shader.js';
 import { Md3, parseAnimationCfg, parseSkin } from '../src/md3.js';
-import { postgameMedals, careerAfter, careerAwards } from '../src/hud.js';
+import { postgameMedals, careerAfter, careerAwards, healthColor, teamOverlayColumns } from '../src/hud.js';
 import { ACTIONS, makeBinds, savedBinds, keysOf, bind, unbind, keyName, mouseCode, wheelCode } from '../src/binds.js';
 import { Q3Audio, weaponLoop, dopplerRate } from '../src/audio.js';
 import { parseWeights, preprocess, weightOf } from '../src/itemweights.js';
@@ -997,6 +997,17 @@ if (fs.existsSync('public/pak/pak0.pk3')) {
   const legs2 = new Md3(pak.buffer('models/players/sarge/lower_2.md3'), 'lower_2');
   const skin = parseSkin(pak.text('models/players/sarge/lower_default.skin'));
   assert(legs2.surfaces.length && legs2.surfaces.every((s) => skin.has(s.name)), `sarge's farthest legs (${legs2.surfaces.map((s) => s.name).join()}) wear the default skin`);
+}
+
+{
+  // the team overlay: CG_GetColorForHealth and the columns' widths
+  const eq = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  const team = [{ name: 'Sarge', place: 'Courtyard', places: 20 }, { name: 'AVeryLongPlayerName', place: 'Rocket Launcher Room', places: 20 }];
+  const cols = teamOverlayColumns(team), bare = teamOverlayColumns([{ name: 'Sarge', place: '', places: 0 }]);
+  assert(eq(healthColor(100, 0), [1, 1, 1]) && eq(healthColor(0, 50), [0, 0, 0]) && eq(healthColor(50, 0), [1, 20 / 30, 0]) && eq(healthColor(20, 0), [1, 0, 0])
+    && eq(healthColor(50, 200), [1, 1, 1]) && eq(healthColor(40, 10), [1, 20 / 30, 0])
+    && cols.pwidth === 12 && cols.lwidth === 16 && cols.width === 39 && bare.lwidth === 0 && bare.width === 16,
+    'the team overlay: health in white, yellow, red and black as it and its armour go, names to 12 and places to 16 characters, no place column on a map that names none');
 }
 
 console.log(failed ? `${failed} FAILED` : 'all good');

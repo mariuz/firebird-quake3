@@ -44,6 +44,30 @@ export class Hud {
     }
   }
 
+  /**
+   * CG_DrawTeamOverlay, upper right: a row a teammate on the team's colour: the name, where it is (the nearest
+   * target_location: "unknown" where there is none in sight), health and armour in the colour of how it fares,
+   * the gun in hand, and its powerups and flag to the left of the row. `team` is the frame's kind 14 rows.
+   */
+  drawTeamOverlay(team, side, y, k) {
+    const r = this.r, c = Math.round(8 * k);
+    const { pwidth, lwidth, width } = teamOverlayColumns(team);
+    const x = r.w - width * c;
+    r.fillRect(x, y, width * c, team.length * c, side === 1 ? 0xff0000ff : 0xffff0000, 0.33);
+    const POWERUPS = ['icons/quad', 'icons/envirosuit', 'icons/haste', 'icons/invis', 'icons/regen', 'icons/flight', 'icons/iconf_red1', 'icons/iconf_blu1'];
+    for (const [i, t] of team.entries()) {
+      const ty = y + i * c;
+      r.drawString(this.font, t.name.slice(0, 12), x + c, ty, c, [1, 1, 1]);
+      if (lwidth) r.drawString(this.font, (t.place || 'unknown').slice(0, 16), x + c * 2 + c * pwidth, ty, c, t.place && t.color ? Q_COLORS[t.color & 7] : [1, 1, 1]);
+      const xx = x + c * 3 + c * pwidth + c * lwidth;
+      r.drawString(this.font, `${String(t.health).padStart(3)} ${String(t.armor).padStart(3)}`, xx, ty, c, healthColor(t.health, t.armor));
+      const icon = WEAPONS[t.weapon]?.icon;
+      if (icon) r.drawPic(this.pic(icon), xx + c * 7, ty, c, c);
+      let px = x;
+      for (let j = 0; j < POWERUPS.length; j++) if (t.powerups & (1 << j)) { const pic = this.pic(POWERUPS[j]); if (pic) { r.drawPic(pic, px, ty, c, c); px -= c; } }
+    }
+  }
+
   /** hud: the Q3_TIC row; messages: the console lines. */
   draw(r, hud, time, messages = [], opts = {}) {
     const w = r.w, h = r.h;
@@ -109,6 +133,7 @@ export class Hud {
       r.drawString(this.font, frag, w - Math.round(8 * k) - frag.length * fs, Math.round(8 * k), fs, [1, 1, 1]);
       r.drawString(this.font, `${hud.LEAD ?? 0}`, w - Math.round(8 * k) - String(hud.LEAD ?? 0).length * fs, Math.round(8 * k) + fs + 2, fs, [1, 0.4, 0.4]);
     }
+    if (hud.GAMETYPE >= 3 && this.teamOverlay !== false && opts.team?.length) this.drawTeamOverlay(opts.team, hud.TEAM, Math.round(8 * k) + 2 * (fs + 2) + Math.round(16 * k), k);
     // the time left (cg_drawTimer counts up; with a time limit the minutes left are what matter)
     if (hud.TIMELIMIT > 0 && !hud.MATCH_OVER) {
       const left = Math.max(0, Math.ceil(hud.TIMELIMIT * 60 - (time - Math.max(0, hud.WARMUP_END ?? 0))));
@@ -259,6 +284,26 @@ function matchAccuracy(hud) {
 }
 
 /** The six awards a career counts, in ui_local.h's order (AWARD_ACCURACY … AWARD_PERFECT) */
+/** CG_GetColorForHealth: white when well, through yellow to red as health and the armour that would save it go; black for the dead */
+export function healthColor(health, armor) {
+  if (health <= 0) return [0, 0, 0];
+  const total = health + Math.min(armor, Math.floor(health * 0.66 / (1 - 0.66)));
+  return [1, total > 60 ? 1 : total < 30 ? 0 : (total - 30) / 30, total >= 100 ? 1 : total < 66 ? 0 : (total - 66) / 33];
+}
+
+/** Q_COLOR_ESCAPE's eight colours (a target_location's "count") */
+export const Q_COLORS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [0, 1, 1], [1, 0, 1], [1, 1, 1]];
+
+/**
+ * CG_DrawTeamOverlay's columns, in characters: the widest name (12 at most), the map's longest place name (16
+ * at most, none when it names none), and the row's width: name, place, "hhh aaa", the gun's icon.
+ */
+export function teamOverlayColumns(team) {
+  const pwidth = Math.min(12, Math.max(0, ...team.map((t) => t.name.length)));
+  const lwidth = Math.min(16, team[0]?.places ?? 0);
+  return { pwidth, lwidth, width: pwidth + lwidth + 4 + 7 };
+}
+
 export const CAREER_AWARDS = ['accuracy', 'impressive', 'excellent', 'gauntlet', 'frags', 'perfect'];
 
 /**

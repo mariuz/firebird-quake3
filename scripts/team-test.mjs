@@ -38,6 +38,33 @@ assert(all.every((e) => e.PSKIN.trim() === (e.PTEAM === 1 ? 'red' : 'blue')), 'e
 let s = await tic();
 assert(s.GAMETYPE === 3 && s.TEAM === 1 && s.RED_SCORE === 0 && s.BLUE_SCORE === 0, 'the tic says the game type, our team and the team scores');
 const mate = red.find((e) => e.CLASSNAME === 'bot');
+
+// the team overlay (TeamplayInfoMessage, Team_GetLocation): the frame has a row a teammate, ours among them,
+// with the place it is at: the nearest target_location in its PVS, looked up once a second
+{
+  const frame = async () => (await db.query('SELECT * FROM frame_all(0, 2147483647, 2147483647, 0)', [], { rowMode: 'array' })).rows.filter((r) => r[0] === 14);
+  const locs = await q('SELECT id, x, y, z, message FROM locations ORDER BY id');
+  const names = new Set(locs.map((l) => l.MESSAGE.trim()));
+  const place = (row) => String(row[15]).split('\t');
+  const put = async (id, l) => { await db.exec(`UPDATE ents SET x = ${l.X}, y = ${l.Y}, z = ${l.Z}, vx = 0, vy = 0, vz = 0 WHERE id = ${id}`); await db.exec(`EXECUTE PROCEDURE link_ent(${id})`); };
+  let rows = await frame();
+  const me = rows.find((r) => r[1] === pe), it = rows.find((r) => r[1] === mate.ID);
+  assert(locs.length > 0 && rows.length === red.length && me && it && place(it)[0] === mate.BOT.trim() && me[2] > 0 && it[2] > 0 && it[4] > 0
+    && rows.every((r) => r[7] === Math.max(...locs.map((l) => l.MESSAGE.trim().length)) && (place(r)[1] === '' || names.has(place(r)[1]))),
+    `the team overlay: ${locs.length} places on the map, and a row for each of the ${rows.length} of us (${rows.map((r) => `${place(r)[0]} at ${place(r)[1] || 'unknown'}, ${r[2]}/${r[3]}`).join('; ')})`);
+  const a = locs[0], b = locs.find((l) => l.MESSAGE.trim() !== a.MESSAGE.trim());
+  await tic(21);
+  await put(mate.ID, a);
+  const atA = place((await frame()).find((r) => r[1] === mate.ID))[1];
+  await put(mate.ID, b);
+  const soon = place((await frame()).find((r) => r[1] === mate.ID))[1];
+  await tic(21);
+  await put(mate.ID, b);
+  const atB = place((await frame()).find((r) => r[1] === mate.ID))[1];
+  const blueOnly = (await q(`SELECT team_location(${blue[0].ID}) l FROM rdb$database`))[0].L;
+  assert(atA === a.MESSAGE.trim() && soon === atA && atB === b.MESSAGE.trim() && (blueOnly === null || locs.some((l) => l.ID === blueOnly)),
+    `a teammate standing at "${atA}" is there; moved to "${b.MESSAGE.trim()}" it is still said to be at "${soon}" within the second, and at "${atB}" after it`);
+}
 const foe = blue[0], foe2 = blue[1];
 
 // no friendly fire: a teammate's rocket knocks, it does not hurt; the enemy's hurts

@@ -378,7 +378,14 @@ sound, the lead state. Each tic:
    `EF_AWARD_CAP`, `EF_AWARD_ASSIST` and `EF_AWARD_DEFEND` these call `give_award` with kinds 4, 5 and 6, the
    same reward as an excellent: the medal over the head for two seconds (`frame_all`'s bits 524288, 1048576
    and 2097152, added for the frame and never stored), on the player's HUD for three, and the announcer's
-   "assist" or "defense" (a capture has the team's sound already). `select_spawn` takes a
+   "assist" or "defense" (a capture has the team's sound already). The team overlay is for every team
+   game: `spawn_map_ents` keeps the map's `target_location`s as rows of `locations` (the name, the colour,
+   the cluster), `team_location` is `Team_GetLocation` (the nearest of them in the PVS of the player's leaf)
+   and `team_loc_cached` asks it once a second for each player (`team_locs`, `CheckTeamStatus`'s second;
+   a cache, so a demo or a save carries nothing of it). `frame_all` adds a row of kind 14 for each of the
+   team's players, the top eight by score in their own order as `TeamplayInfoMessage` sends them: health,
+   armour, gun, powerups and flag, the name and the place; the HUD draws them as `CG_DrawTeamOverlay` does
+   (`drawTeamOverlay`, `teamOverlayColumns`, `healthColor`). `select_spawn` takes a
    team's own spots (`team_CTF_redspawn`, `team_CTF_redplayer` and the blue ones), which `spawn_map_ents`
    keeps in this game only. The team sounds are chosen by the listener's team where they are queued
    (`ctf_sound`), as the client chooses them. `frame_all` adds a row of kind 13 with the two flags' states

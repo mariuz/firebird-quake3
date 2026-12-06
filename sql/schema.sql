@@ -155,6 +155,24 @@ CREATE TABLE leaves (
 );
 CREATE INDEX leaves_cluster ON leaves (cluster);
 
+-- The map's named places (target_location: "message" the name, "count" its colour, 0 to 7), with the
+-- cluster each is in; and where each player was last found to be (Team_GetLocation's answer, looked up
+-- once a second as CheckTeamStatus does: a cache, nothing a demo or a save needs).
+CREATE TABLE locations (
+  id      INTEGER NOT NULL PRIMARY KEY,
+  x       DOUBLE PRECISION NOT NULL,
+  y       DOUBLE PRECISION NOT NULL,
+  z       DOUBLE PRECISION NOT NULL,
+  cluster INTEGER,
+  message VARCHAR(64) NOT NULL,
+  color   SMALLINT DEFAULT 0 NOT NULL
+);
+CREATE TABLE team_locs (
+  eid    INTEGER NOT NULL PRIMARY KEY,
+  loc_id INTEGER,
+  t      DOUBLE PRECISION NOT NULL
+);
+
 CREATE TABLE leaffaces (
   id   INTEGER NOT NULL PRIMARY KEY,
   face INTEGER NOT NULL

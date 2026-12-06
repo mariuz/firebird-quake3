@@ -645,6 +645,7 @@ export class FrameState {
   parse(rows) {
     const faces = [], ents = [], sounds = [], fx = [];
     let speakers = null, eye = null, ctf = null;
+    const team = [];
     const messages = [], loopsAt = [], flying = [];
     this.brushAngles.clear();
     for (const r of rows) {
@@ -659,13 +660,15 @@ export class FrameState {
         case 9: messages.push({ id: r[1], time: r[6], text: r[15] }); break;
         case 10: eye = [r[6], r[7], r[8]]; break;
         case 13: ctf = { red: r[1], blue: r[2], mine: r[3] }; break;   // capture the flag: where the flags are
+        // a teammate for the overlay: its health, armour, gun, powerups, name and place (r[7]: the length of the map's longest place name)
+        case 14: { const [name, place] = String(r[15] ?? '').split('\t'); team.push({ id: r[1], health: r[2], armor: r[3], weapon: r[4], powerups: r[5], name, place: place || '', color: r[6] ?? 0, places: r[7] ?? 0 }); break; }
         case 11: loopsAt.push([r[1], r[6], r[7], r[8]]); break;
         case 12: flying.push([r[1], r[6], r[7], r[8], r[15], r[9] ?? 0, r[10] ?? 0, r[11] ?? 0]); break;
         default: break;
       }
     }
     this.messages = messages;
-    if (eye) this.ctf = ctf;   // (the picture's own frame, not a portal's)
+    if (eye) { this.ctf = ctf; this.team = team; }   // (the picture's own frame, not a portal's)
     return { faces, ents, sounds, fx, speakers, messages, eye, loopsAt, flying, ctf };
   }
 
@@ -1284,7 +1287,7 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
   if (!last.DEAD && !last.MATCH_OVER && !(last.SPECTATOR && !last.FOLLOW_NAME) && last.WEAPON && !opts.noWeapon) drawViewWeapon(r, res, bsp, last, time, view, lights, opts.playerModel);
 
   // 2D
-  if (hud) hud.draw(r, last, time, state.messages, { ...opts, ctf: state.ctf });
+  if (hud) hud.draw(r, last, time, state.messages, { ...opts, ctf: state.ctf, team: state.team });
   return screenTint(last, time);
 }
 

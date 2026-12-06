@@ -285,7 +285,7 @@ DECLARE rx DOUBLE PRECISION; DECLARE ry DOUBLE PRECISION; DECLARE rz DOUBLE PREC
 DECLARE ux DOUBLE PRECISION; DECLARE uy DOUBLE PRECISION; DECLARE uz DOUBLE PRECISION;
 DECLARE w INTEGER; DECLARE h INTEGER; DECLARE sc DOUBLE PRECISION; DECLARE nearz DOUBLE PRECISION;
 DECLARE kx DOUBLE PRECISION; DECLARE ky DOUBLE PRECISION; DECLARE pvs VARCHAR(2048) CHARACTER SET ASCII; DECLARE vcl INTEGER; DECLARE vleaf INTEGER;
-DECLARE qx DOUBLE PRECISION; DECLARE qy DOUBLE PRECISION; DECLARE world INTEGER; DECLARE pe INTEGER;
+DECLARE qx DOUBLE PRECISION; DECLARE qy DOUBLE PRECISION; DECLARE world INTEGER; DECLARE pe INTEGER; DECLARE lname VARCHAR(64); DECLARE lid INTEGER;
 DECLARE eid INTEGER; DECLARE emid INTEGER; DECLARE cls VARCHAR(200) CHARACTER SET ASCII; DECLARE cl INTEGER; DECLARE rot SMALLINT;
 DECLARE vis SMALLINT; DECLARE vis_cl INTEGER; DECLARE varea INTEGER; DECLARE ea INTEGER;
 DECLARE pm VARCHAR(16); DECLARE ps VARCHAR(16); DECLARE la INTEGER; DECLARE ta INTEGER; DECLARE hp INTEGER; DECLARE cn VARCHAR(40); DECLARE alpha SMALLINT;
@@ -311,6 +311,38 @@ BEGIN
     kind = 13; i1 = ctf_status(1); i2 = ctf_status(2); i3 = ctf_carried(player_ent());
     SUSPEND;
     i1 = NULL; i2 = NULL; i3 = NULL;
+  END
+  -- a team game: the team's players for the overlay (TeamplayInfoMessage: the top eight by score in their own
+  -- order, each with its place, health, armour, gun and powerups; ours, or the team of the one we follow)
+  IF ((SELECT g.gametype FROM game g WHERE g.id = 1) >= 3) THEN
+  BEGIN
+    kind = 14;
+    tn = now_();
+    FOR SELECT e.id, MAXVALUE(0, e.health), IIF(e.classname = 'player', p.armor, e.armor), IIF(e.classname = 'player', p.weapon, e.weapon),
+               IIF(e.health > 0,
+                   IIF(IIF(e.classname = 'player', p.quad_finished, e.quad_finished) > :tn, 1, 0) + IIF(IIF(e.classname = 'player', p.enviro_finished, e.enviro_finished) > :tn, 2, 0)
+                   + IIF(IIF(e.classname = 'player', p.haste_finished, e.haste_finished) > :tn, 4, 0) + IIF(IIF(e.classname = 'player', p.invis_finished, e.invis_finished) > :tn, 8, 0)
+                   + IIF(IIF(e.classname = 'player', p.regen_finished, e.regen_finished) > :tn, 16, 0)
+                   + IIF(BIN_AND(e.effects, 131072) <> 0, 64, 0) + IIF(BIN_AND(e.effects, 262144) <> 0, 128, 0), 0),
+               TRIM(IIF(e.classname = 'player', COALESCE(p.name, 'Player'), e.bot))
+          FROM ents e JOIN player p ON p.id = 1
+         WHERE e.classname IN ('player', 'bot') AND e.pteam IN (1, 2)
+           AND e.pteam = (SELECT m.pteam FROM ents m WHERE m.id = COALESCE(p.follow_id, p.ent_id))
+           AND (e.classname = 'bot' OR p.spectator = 0)
+           AND e.id IN (SELECT FIRST 8 t.id FROM ents t WHERE t.classname IN ('player', 'bot') AND t.pteam = e.pteam
+                         ORDER BY IIF(t.classname = 'player', p.frags, t.frags) DESC, t.id)
+         ORDER BY e.id
+          INTO i1, i2, i3, i4, i5, s DO
+    BEGIN
+      EXECUTE PROCEDURE team_loc_cached(i1) RETURNING_VALUES lid;
+      d1 = NULL; d2 = NULL;
+      SELECT o.color, o.message FROM locations o WHERE o.id = :lid INTO d1, lname;
+      d2 = (SELECT COALESCE(MAX(CHAR_LENGTH(TRIM(o.message))), 0) FROM locations o);   -- (the place column's width: the map's longest name, none when it names none)
+      s = s || ASCII_CHAR(9) || COALESCE(lname, '');
+      lname = NULL;
+      SUSPEND;
+    END
+    i1 = NULL; i2 = NULL; i3 = NULL; i4 = NULL; i5 = NULL; d1 = NULL; d2 = NULL; s = NULL;
   END
   IF (BIN_AND(mode, 1) = 1) THEN
   BEGIN
