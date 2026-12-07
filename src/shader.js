@@ -213,6 +213,7 @@ export function surfaceLook(shaders, name) {
   const sh = shaders.get(name.toLowerCase());
   const look = { name, image: null, anim: null, animFps: 0, blend: 'opaque', lightmapped: true, scroll: null, scale: null, turb: null, twoSided: false, sky: null, alphaTest: false, nodraw: false, rotate: 0, tcGen: null, vertexColor: false, add: null, env: null, autosprite: false, deforms: null };
   if (!sh) { look.image = name; return look; }
+  look.model = modelPasses(sh);
   look.autosprite = sh.deforms.some((d) => d[0] === 'autosprite' || d[0] === 'autosprite2');
   look.portal = !!sh.portal;
   // alphaGen portal [range]: the view fades into the stage over that many units (256); without it, never
@@ -292,6 +293,9 @@ export function shaderStages(sh) {
     let rgb = { kind: 'identity' };
     if (g[0] === 'wave' && g[1] in WAVE_FUNCS) rgb = { kind: 'wave', func: WAVE_FUNCS[g[1]], base: Number(g[2]) || 0, amp: Number(g[3]) || 0, phase: Number(g[4]) || 0, freq: Number(g[5]) || 0 };
     else if (g[0] === 'vertex' || g[0] === 'exactvertex') rgb = { kind: 'vertex' };
+    // (on a model: the light grid's light on the vertex, and the entity's own colour; the world has neither)
+    else if (g[0] === 'lightingdiffuse') rgb = { kind: 'diffuse' };
+    else if (g[0] === 'entity') rgb = { kind: 'entity' };
     else if (g[0] === 'const') {
       const c = g.slice(1).map(Number).filter(Number.isFinite);
       if (c.length >= 3) rgb = { kind: 'const', color: c.slice(0, 3).map((v) => Math.min(1, Math.max(0, v))) };
@@ -310,6 +314,33 @@ export function shaderStages(sh) {
     });
   }
   return out;
+}
+
+/**
+ * A model surface's shader as the WebGL painter draws it (RB_StageIteratorGeneric over an MD3's surface): the
+ * stages in the script's order, each with its picture, its blend factors, its coordinates (the model's own or
+ * tcGen environment, through its tcMods) and its colour: rgbGen lightingDiffuse is the light grid's light on
+ * the vertex (RB_CalcDiffuseColor), entity the entity's colour, wave and const as on the world, the others
+ * full bright. `cull` is the script's, `opaque` whether the first stage replaces what is behind (the fog is
+ * then a pass after the stages, else each blended stage fades by its blend). null for a shader with no
+ * picture, or an autosprite (drawn as the sprite it is).
+ */
+export function modelPasses(sh) {
+  if (sh.deforms.some((d) => d[0] === 'autosprite' || d[0] === 'autosprite2')) return null;
+  const stages = shaderStages(sh).filter((s) => s.image);
+  if (!stages.length) return null;
+  for (const s of stages) {
+    s.opaque = s.src === 'GL_ONE' && s.dst === 'GL_ZERO';
+    s.lit = s.rgb.kind === 'diffuse';
+    s.env = s.tcGen === 'environment';
+    s.alphaTest = s.alphaFunc === 'GE128' ? 1 : s.alphaFunc === 'GT0' ? 2 : s.alphaFunc === 'LT128' ? 3 : 0;
+  }
+  return { cull: sh.cull, opaque: stages[0].opaque, stages };
+}
+
+/** A model stage's colour at a time: the entity's for rgbGen entity, else the stage's own (1 when lit) */
+export function modelStageColor(stage, time, entity = [1, 1, 1]) {
+  return stage.rgb.kind === 'entity' ? entity : stageColor(stage.rgb, time);
 }
 
 /**

@@ -10,7 +10,7 @@
 
 import { Renderer, yawAxis, anglesAxis, tagTransform, animFrame, lerpFrames, autospriteQuads, fogDefs, md3Lod, entityFog, polyFog } from './renderer.js';
 import { loadImage, powerOfTwo } from './image.js';
-import { shellMesh, eyeInModel, stageTcMatrix, stageColor, stageAlpha, fogAdjust, blendFogAdjust } from './shader.js';
+import { shellMesh, eyeInModel, stageTcMatrix, stageColor, stageAlpha, fogAdjust, blendFogAdjust, modelStageColor } from './shader.js';
 
 const LIGHTMAP_SIZE = 128;
 
@@ -236,6 +236,12 @@ uniform vec3 uLightDir;
 uniform float uLerp;
 uniform float uPosScale;
 uniform int uPacked;
+uniform int uTcGen;       // a stage of the surface's shader: 1 tcGen environment (the eye reflected in the vertex)
+uniform vec3 uEyeM;       // the eye in the model's frame
+uniform vec3 uTcM0;       // the stage's tcMods as one affine map (stageTcMatrix)
+uniform vec3 uTcM1;
+uniform float uTurb;
+uniform float uTime;
 out vec2 vSt;
 out vec3 vLight;
 out vec3 vWorld;
@@ -244,13 +250,22 @@ vec3 unpack(vec2 ll) {
   return vec3(cos(lat) * sin(lng), sin(lat) * sin(lng), cos(lng));
 }
 void main() {
-  vec4 w = uModel * vec4(mix(aPos, aPosB, uLerp) * uPosScale, 1.0);
+  vec3 pm = mix(aPos, aPosB, uLerp) * uPosScale;
+  vec4 w = uModel * vec4(pm, 1.0);
   vWorld = w.xyz;
   gl_Position = uProj * uView * w;
-  vec3 aNormal = uPacked == 1 ? mix(unpack(aLatLng), unpack(aLatLngB), uLerp) : vec3(0.0, 0.0, 1.0);
+  vec3 aNormal = uPacked == 1 ? normalize(mix(unpack(aLatLng), unpack(aLatLngB), uLerp)) : vec3(0.0, 0.0, 1.0);
   vec3 n = normalize(mat3(uModel) * aNormal);
   vLight = min(uAmbient + uDirected * max(0.0, dot(n, uLightDir)), vec3(1.0));
-  vSt = aSt;
+  vec2 st = aSt;
+  if (uTcGen == 1) {   // RB_CalcEnvironmentTexCoords
+    vec3 v = normalize(uEyeM - pm);
+    vec3 r = aNormal * 2.0 * dot(aNormal, v) - v;
+    st = vec2(0.5 + r.y * 0.5, 0.5 - r.z * 0.5);
+  }
+  vec3 st1 = vec3(st, 1.0);
+  vSt = vec2(dot(st1, uTcM0), dot(st1, uTcM1));
+  if (uTurb > 0.0) vSt += vec2(sin(st.y * 12.0 + uTime * 2.0), sin(st.x * 12.0 + uTime * 2.0)) * 0.015;
 }`;
 
 const MODEL_FS = `#version 300 es
@@ -260,10 +275,12 @@ in vec3 vLight;
 in vec3 vWorld;
 uniform sampler2D uTex;
 uniform vec3 uTint;
-uniform int uAlphaTest;
+uniform int uAlphaTest;   // 1 alphaFunc GE128, 2 GT0, 3 LT128
+uniform int uLit;         // 1: times the light on the vertex (rgbGen lightingDiffuse, and a surface with no script)
 uniform float uAlphaMul;  // a stage's alphaGen (the rail's flash): the vertex alpha, modulating the picture's
 uniform int uFogOn;       // a model in a fog volume (R_ComputeFogNum): 1 RB_FogPass as on the world (opaque), 2..4 a
-                          // translucent one faded (adjustColorsForFog: 2 its colour, 3 its alpha, 4 both)
+                          // translucent one faded (adjustColorsForFog: 2 its colour, 3 its alpha, 4 both), 5 the
+                          // fog alone, as a pass over a shader's stages
 uniform vec3 uFogColor;
 uniform vec4 uFogPlane;
 uniform int uFogHasPlane;
@@ -277,8 +294,11 @@ void main() {
   vec4 c = texture(uTex, vSt);
   c.a *= uAlphaMul;
   if (uAlphaTest == 1 && c.a < 0.5) discard;
-  vec3 rgb = c.rgb * vLight * uTint;
-  if (uFogOn == 1) {
+  if (uAlphaTest == 2 && c.a <= 0.0) discard;
+  if (uAlphaTest == 3 && c.a >= 0.5) discard;
+  vec3 rgb = c.rgb * uTint;
+  if (uLit == 1) rgb *= vLight;
+  if (uFogOn > 0) {
     float s = dot(vWorld - uEye, uFwd) / uFogOpaque, t = 31.0 / 32.0;
     if (uFogHasPlane == 1) {
       float tP = uFogPlane.w - dot(vWorld, uFogPlane.xyz), tE = uFogPlane.w - dot(uEye, uFogPlane.xyz);
@@ -287,6 +307,7 @@ void main() {
     }
     float f = 0.0;
     if (t > 1.0 / 32.0 + 1e-6 && s > 0.0) { if (t < 31.0 / 32.0) s *= (t - 1.0 / 32.0) / (30.0 / 32.0); f = sqrt(min(1.0, s)); }
+    if (uFogOn == 5) { fragColor = vec4(uFogColor, f); return; }
     if (uFogOn == 1) rgb = mix(rgb, uFogColor, f);
     else { if (uFogOn != 3) rgb *= 1.0 - f; if (uFogOn >= 3) c.a *= 1.0 - f; }
   }
@@ -996,19 +1017,35 @@ export class GLRenderer {
     // in a fog volume (an opaque model, not the view weapon): fogged per pixel as the world is
     // a translucent one (a flash, a shell) is faded as adjustColorsForFog fades it, by its blend
     const fadeBy = blend === 'opaque' ? -1 : blendFogAdjust(blend);
-    const fog = !opts.near && fadeBy !== 0 ? entityFog(this.fogs, origin, mdl.frames[fr]?.radius ?? 0) : null;
-    gl.uniform1i(u.uFogOn, fog ? (fadeBy < 0 ? 1 : fadeBy + 1) : 0);
-    if (fog) {
-      gl.uniform3f(u.uFogColor, fog.color[0], fog.color[1], fog.color[2]);
-      gl.uniform1f(u.uFogOpaque, fog.opaque);
-      gl.uniform1i(u.uFogHasPlane, fog.plane ? 1 : 0);
-      if (fog.plane) gl.uniform4f(u.uFogPlane, fog.plane.nx, fog.plane.ny, fog.plane.nz, fog.plane.dist);
+    const inFog = !opts.near ? entityFog(this.fogs, origin, mdl.frames[fr]?.radius ?? 0) : null;
+    const fog = fadeBy !== 0 ? inFog : null;
+    if (inFog) {
+      gl.uniform3f(u.uFogColor, inFog.color[0], inFog.color[1], inFog.color[2]);
+      gl.uniform1f(u.uFogOpaque, inFog.opaque);
+      gl.uniform1i(u.uFogHasPlane, inFog.plane ? 1 : 0);
+      if (inFog.plane) gl.uniform4f(u.uFogPlane, inFog.plane.nx, inFog.plane.ny, inFog.plane.nz, inFog.plane.dist);
       gl.uniform3f(u.uEye, this.view.x, this.view.y, this.view.z);
       gl.uniform3f(u.uFwd, this.view.fwd[0], this.view.fwd[1], this.view.fwd[2]);
     }
-    this.setBlend(blend);
-    if (opts.twoSided) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
     const shell = opts.shell ?? null, eye = shell ? eyeInModel(this.view, origin, axis) : null;
+    // a surface with no script, a shell, or one the caller colours itself: one picture, lit, in the caller's blend
+    const plain = () => {
+      gl.uniform1i(u.uFogOn, fog ? (fadeBy < 0 ? 1 : fadeBy + 1) : 0);
+      gl.uniform3f(u.uTint, tint[0], tint[1], tint[2]);
+      gl.uniform1f(u.uAlphaMul, opts.alpha ?? 1);
+      gl.uniform1i(u.uLit, 1); gl.uniform1i(u.uTcGen, 0); gl.uniform1f(u.uTurb, 0);
+      gl.uniform3f(u.uTcM0, 1, 0, 0); gl.uniform3f(u.uTcM1, 0, 1, 0);
+      this.setBlend(blend);
+      gl.cullFace(gl.FRONT);
+      if (opts.twoSided) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
+    };
+    plain();
+    const staged = !shell && opts.tint == null && opts.alpha == null;
+    if (staged) {
+      const em = eyeInModel(this.view, origin, axis);
+      gl.uniform3f(u.uEyeM, em[0], em[1], em[2]);
+      gl.uniform1f(u.uTime, this.time);
+    }
     gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(2); gl.enableVertexAttribArray(3);
     if (shell) { gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(4); }
     else { gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(4); }
@@ -1019,9 +1056,13 @@ export class GLRenderer {
     for (const surf of mdl.surfaces) {
       const img = skin ? skin(surf) : null;
       if (img === false) continue;
-      const tex = this.texture(shell ? shell.look.image : this.modelImage(img ?? (surf.shaders[0] || '')));
-      gl.bindTexture(gl.TEXTURE_2D, tex.tex);
-      gl.uniform1i(u.uAlphaTest, tex.hasAlpha && blend === 'opaque' ? 1 : 0);
+      const sname = img ?? (surf.shaders[0] || '');
+      const passes = staged && sname ? this.look(sname.replace(/\.(tga|jpg)$/i, ''))?.model : null;   // (a shader's name has no extension: COM_StripExtension)
+      if (!passes) {
+        const tex = this.texture(shell ? shell.look.image : this.modelImage(sname));
+        gl.bindTexture(gl.TEXTURE_2D, tex.tex);
+        gl.uniform1i(u.uAlphaTest, tex.hasAlpha && blend === 'opaque' ? 1 : 0);
+      }
       const m = this.mesh(surf);
       if (shell) {
         // (a shell's vertices move every frame: deformVertexes wave and the environment map, made here)
@@ -1041,11 +1082,41 @@ export class GLRenderer {
         gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
       }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.tris);
-      gl.drawElements(gl.TRIANGLES, surf.numTris * 3, gl.UNSIGNED_SHORT, 0);
+      if (!passes) { gl.drawElements(gl.TRIANGLES, surf.numTris * 3, gl.UNSIGNED_SHORT, 0); continue; }
+      // the surface's shader, stage by stage (RB_StageIteratorGeneric)
+      if (passes.cull === 'none') gl.disable(gl.CULL_FACE);
+      else { gl.enable(gl.CULL_FACE); gl.cullFace(passes.cull === 'back' ? gl.BACK : gl.FRONT); }
+      for (const s of passes.stages) {
+        gl.bindTexture(gl.TEXTURE_2D, this.texture(this.animImage(s.image, s.anim, s.animFps)).tex);
+        const rgb = modelStageColor(s, this.time, opts.rgba);
+        gl.uniform3f(u.uTint, rgb[0], rgb[1], rgb[2]);
+        gl.uniform1i(u.uLit, s.lit ? 1 : 0);
+        gl.uniform1f(u.uAlphaMul, stageAlpha(s.alpha, this.time) ?? 1);
+        gl.uniform1i(u.uAlphaTest, s.alphaTest);
+        gl.uniform1i(u.uTcGen, s.env ? 1 : 0);
+        const tm = stageTcMatrix(s, this.time);
+        gl.uniform3f(u.uTcM0, tm[0], tm[1], tm[2]); gl.uniform3f(u.uTcM1, tm[3], tm[4], tm[5]);
+        gl.uniform1f(u.uTurb, s.turb ? 1 : 0);
+        // in a fog an opaque shader takes the fog's pass after its stages; a blended one's stages fade by their blend
+        const adj = inFog && !passes.opaque ? fogAdjust(s.src, s.dst) : 0;
+        gl.uniform1i(u.uFogOn, adj ? adj + 1 : 0);
+        if (s.opaque) gl.disable(gl.BLEND);
+        else { gl.enable(gl.BLEND); gl.blendFunc(this.factor(s.src), this.factor(s.dst)); }
+        gl.depthMask(s.opaque || !!s.depthWrite);
+        gl.drawElements(gl.TRIANGLES, surf.numTris * 3, gl.UNSIGNED_SHORT, 0);
+      }
+      if (inFog && passes.opaque) {
+        gl.uniform1i(u.uFogOn, 5); gl.uniform1i(u.uAlphaTest, 0);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.drawElements(gl.TRIANGLES, surf.numTris * 3, gl.UNSIGNED_SHORT, 0);
+      }
+      plain();
     }
     gl.disableVertexAttribArray(3); gl.disableVertexAttribArray(4);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
+    gl.cullFace(gl.FRONT);
     gl.enable(gl.CULL_FACE);
     return false;
   }

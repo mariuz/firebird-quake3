@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, swingAngle, movementDir, playerAngles, runLerpFrame, mapTorsoToWeaponFrame, viewTorsoFrame, viewHandFrames, underwaterFov, sceneLights, gunFlashOrigin, litByDlights, MAX_DLIGHTS, drawRail, drawBolt, findPortals, portalView, mirrorView, portalFade, cameraRoll, perpendicular, floorBelow, floorUnderBox, drawShadows, colorFromString, boltImpact, ringStages, bulletStages, RING_TIME, followBolt, followOtherBolt, spriteExplosion, EXPLOSIONS } from '../src/scene.js';
 import { Renderer, tagTransform, mulAxis, anglesAxis, yawAxis, animLerp, lerpFrames, nearFrame, autospriteQuads, fogST, fogFactor, md3Lod, entityFog, clipFace, polyFog, fogFade } from '../src/renderer.js';
-import { parseDeform, waveValue, deformVertex, envTexCoords, parseShaderScript, surfaceLook, shellMesh, eyeInModel, stageBrightness, stageTcMatrix, stageColor, stageAlpha, shaderStages, fogAdjust, blendFogAdjust, specularAlpha, SPECULAR_LIGHT } from '../src/shader.js';
+import { parseDeform, waveValue, deformVertex, envTexCoords, parseShaderScript, surfaceLook, shellMesh, eyeInModel, stageBrightness, stageTcMatrix, stageColor, stageAlpha, shaderStages, modelPasses, modelStageColor, fogAdjust, blendFogAdjust, specularAlpha, SPECULAR_LIGHT } from '../src/shader.js';
 import { Md3, parseAnimationCfg, parseSkin } from '../src/md3.js';
 import { postgameMedals, careerAfter, careerAwards, healthColor, teamOverlayColumns } from '../src/hud.js';
 import { ACTIONS, makeBinds, savedBinds, keysOf, bind, unbind, keyName, mouseCode, wheelCode } from '../src/binds.js';
@@ -1008,6 +1008,68 @@ if (fs.existsSync('public/pak/pak0.pk3')) {
     && eq(healthColor(50, 200), [1, 1, 1]) && eq(healthColor(40, 10), [1, 20 / 30, 0])
     && cols.pwidth === 12 && cols.lwidth === 16 && cols.width === 39 && bare.lwidth === 0 && bare.width === 16,
     'the team overlay: health in white, yellow, red and black as it and its armour go, names to 12 and places to 16 characters, no place column on a map that names none');
+}
+
+{
+  // a model surface's shader, stage by stage: the armour's chrome under its skin, a skin lit by the light grid with
+  // a pulsing glow added, the rail's parts in the entity's colour, a sphere seen from inside, an autosprite left out
+  const sh = parseShaderScript(`models/x/armor
+{
+  { map textures/sfx/specular.tga
+    tcGen environment
+    rgbGen identity }
+  { map models/x/armor.tga
+    blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+    rgbGen identity }
+}
+models/x/cigar
+{
+  { map models/x/cigar.tga
+    rgbGen lightingDiffuse }
+  { map models/x/cigar.glow.tga
+    blendFunc GL_ONE GL_ONE
+    rgbGen wave triangle .5 1 0 .2 }
+}
+models/x/rail
+{
+  cull disable
+  { map models/x/rail.tga
+    blendFunc GL_ONE GL_ONE
+    tcMod scroll 0 1
+    rgbGen entity }
+}
+models/x/fluid
+{
+  cull back
+  { map models/x/fluid.tga
+    blendFunc GL_ONE GL_ONE
+    alphaFunc GE128 }
+}
+models/x/ball
+{
+  deformVertexes autosprite
+  { map models/x/ball.tga
+    blendFunc GL_ONE GL_ONE }
+}
+models/x/empty
+{
+  surfaceparm nodraw
+}`);
+  const armor = modelPasses(sh.get('models/x/armor')), cigar = modelPasses(sh.get('models/x/cigar')), rail = modelPasses(sh.get('models/x/rail'));
+  const fluid = modelPasses(sh.get('models/x/fluid'));
+  const eq = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  assert(armor.opaque && armor.cull === 'front' && armor.stages.length === 2 && armor.stages[0].env && armor.stages[0].opaque && !armor.stages[0].lit
+    && !armor.stages[1].env && !armor.stages[1].opaque && armor.stages[1].src === 'GL_SRC_ALPHA' && eq(modelStageColor(armor.stages[1], 3), [1, 1, 1])
+    && surfaceLook(sh, 'models/x/armor').model.stages.length === 2,
+    'a model shader is drawn stage by stage: the armour\'s chrome by the eye\'s reflection, opaque and full bright, its skin blended over');
+  const glow = modelStageColor(cigar.stages[1], 1.25);
+  assert(cigar.stages[0].lit && cigar.stages[0].opaque && !cigar.stages[1].lit && eq(glow, [1, 1, 1]) && eq(modelStageColor(cigar.stages[1], 3.75), [0, 0, 0]),
+    'rgbGen lightingDiffuse is the light grid\'s light on the stage; the glow added over it goes by its wave, unlit');
+  assert(rail.cull === 'none' && !rail.opaque && rail.stages[0].rgb.kind === 'entity' && eq(modelStageColor(rail.stages[0], 0, [0, 1, 0.5]), [0, 1, 0.5]) && eq(modelStageColor(rail.stages[0], 0), [1, 1, 1])
+    && Math.abs(stageTcMatrix(rail.stages[0], 0.25)[5] - 0.25) < 1e-9,
+    'rgbGen entity takes the entity\'s colour (white when it has none); the stage scrolls by its tcMod');
+  assert(fluid.cull === 'back' && fluid.stages[0].alphaTest === 1 && modelPasses(sh.get('models/x/ball')) === null && modelPasses(sh.get('models/x/empty')) === null,
+    'cull back and alphaFunc are the script\'s; an autosprite and a shader with no picture are not drawn by stages');
 }
 
 console.log(failed ? `${failed} FAILED` : 'all good');

@@ -1247,7 +1247,16 @@ distance over its range, so q3dm7's gate fogs over as you back away; or lighting
 q3dm7's iron walls, q3dm17's `steed1gf` and q3tourney2's support border: `RB_CalcSpecularAlpha`'s one fixed
 light at (-960, 1980, 96) reflected in the vertex normal, against the eye, to the fourth power, per vertex in
 the model's own space, `vSpec`, `specularAlpha`; like every alphaGen it is the vertex alpha, which modulates the
-picture's own; the patches' vertex normals are their control points'
+picture's own; a model's surface goes the same way when its name is a script's (`modelPasses`, kept as the
+look's `model`; the name without its extension, as `R_FindShader` strips it): `drawMd3` draws each stage
+over the surface's two lerped frames, its coordinates the model's own or the eye reflected in the vertex
+normal in the model's frame (`tcGen environment`, in the vertex shader) through the same tcMods map, its
+colour times the light grid's light on the vertex only for `rgbGen lightingDiffuse` (`RB_CalcDiffuseColor`;
+a surface without a script is lit as before), the entity's colour for `rgbGen entity`, else full bright,
+the depth written by an opaque stage, the cull the script's; in a fog an opaque shader takes the fog as a
+pass after its stages (`uFogOn` 5) and a blended one's stages fade by their blends. A caller that tints or
+fades the model itself (the teleport's flash, the rail's rings), a powerup's shell and an autosprite keep
+the one picture; the patches' vertex normals are their control points'
 blended as the points are), and after them the dynamic lights as a pass of their own
 (`GL_DST_COLOR GL_ONE`: the frame times one plus the light) and the fog (`RB_FogPass`). In a fog volume a
 blended stage, a translucent surface, the glow added over a lit one and a translucent model (a flash, a
