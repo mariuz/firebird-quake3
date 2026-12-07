@@ -81,13 +81,19 @@ const foe = blue[0], foe2 = blue[1];
 {
   await db.exec("UPDATE ents SET nextthink = 1e9, enemy_id = NULL WHERE classname = 'bot'");
   for (const e of all.filter((e) => e.CLASSNAME === 'bot' && ![mate.ID, foe.ID, foe2.ID].includes(e.ID))) await db.exec(`UPDATE ents SET st = 'dead', deadflag = 1, health = 0, solid = 0, respawn_time = 1e9 WHERE id = ${e.ID}`);
-  const spot = (await q(`SELECT x, y, z FROM ents WHERE id = ${pe}`))[0];
-  let dir = null;
-  for (const yaw of [0, 90, 180, 270, 45, 135, 225, 315]) {
-    const c = Math.cos(yaw * Math.PI / 180), sn = Math.sin(yaw * Math.PI / 180);
-    const t = (await q(`SELECT fraction f FROM trace_move(${pe}, -15,-15,-24,15,15,32, ${spot.X}, ${spot.Y}, ${spot.Z}, ${spot.X + c * 330}, ${spot.Y + sn * 330}, ${spot.Z}, 65537)`))[0];
-    if (t.F >= 1) { dir = [c, sn, yaw]; break; }
+  // (our own spot, or else a spawn point with such a line: the spawns are random, and one may be in a corner
+  // or have another player in the way)
+  let spot = null, dir = null;
+  const spots = [...await q(`SELECT x, y, z FROM ents WHERE id = ${pe}`), ...await q("SELECT x, y, z + 25 z FROM ents WHERE classname = 'info_player_deathmatch' ORDER BY id")];
+  for (const sp of spots) {
+    for (let yaw = 0; yaw < 360 && !dir; yaw += 22.5) {
+      const c = Math.cos(yaw * Math.PI / 180), sn = Math.sin(yaw * Math.PI / 180);
+      const t = (await q(`SELECT fraction f, startsolid ss FROM trace_move(${sp === spots[0] ? pe : "NULL"}, -15,-15,-24,15,15,32, ${sp.X}, ${sp.Y}, ${sp.Z}, ${sp.X + c * 330}, ${sp.Y + sn * 330}, ${sp.Z}, 65537)`))[0];
+      if (t.F >= 1 && !t.SS) dir = [c, sn, yaw];
+    }
+    if (dir) { spot = sp; break; }
   }
+  if (spot !== spots[0]) { await db.exec(`UPDATE ents SET x = ${spot.X}, y = ${spot.Y}, z = ${spot.Z}, vx = 0, vy = 0, vz = 0 WHERE id = ${pe}`); await db.exec(`EXECUTE PROCEDURE link_ent(${pe})`); }
   const place = async (id, d) => {
     await db.exec(`UPDATE ents SET x = ${spot.X + dir[0] * d}, y = ${spot.Y + dir[1] * d}, z = ${spot.Z}, vx = 0, vy = 0, vz = 0, yaw = ${(dir[2] + 180) % 360},
                    health = 100, deadflag = 0, solid = 3, takedamage = 2, st = 'run', respawn_time = 1e9, enemy_id = NULL WHERE id = ${id}`);
