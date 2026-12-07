@@ -486,7 +486,7 @@ function viewRow(alpha, now) {
 async function frame() {
   if (!running || paused || saving || document.hidden) {
     lastTic = performance.now();
-    if (paused && renderer && last) { drawScene(renderer, hud, res, map.bsp, last, { faces: [], ents: [] }, { fov: screenFov(settings.fov), state, playerModel: settings.model.split('/')[0] }); hud.drawCenter('paused', 80, 16); renderer.present(); }
+    if (paused && renderer && last) { drawScene(renderer, hud, res, map.bsp, last, { faces: [], ents: [] }, { fov: screenFov(settings.fov), state, playerModel: settings.model.split('/')[0], railColor: Number(settings.rail) | 0 }); hud.drawCenter('paused', 80, 16); renderer.present(); }
     nextFrame();
     return;
   }
@@ -591,7 +591,7 @@ async function frame() {
     // the gun is put away past half-way into the zoom: drawn with the zoomed view it would fill the screen
     const noWeapon = narrowFov < (settings.fov + ZOOM_FOV) / 2 || !!demoCam;   // (zoomed in; or a free camera, which holds no gun)
     const portal = await portalFrame(fr, fpv, view.TIME_);
-    const tint = drawScene(renderer, hud, res, map.bsp, view, fr, { fov: curFov, sqlProjected: fr.sqlProjected, state, dt, scoreboard, scores, view: fpv, noWeapon, portal, playerModel: settings.model.split('/')[0] });
+    const tint = drawScene(renderer, hud, res, map.bsp, view, fr, { fov: curFov, sqlProjected: fr.sqlProjected, state, dt, scoreboard, scores, view: fpv, noWeapon, portal, railColor: Number(settings.rail) | 0, playerModel: settings.model.split('/')[0] });
     renderer.present(tint);
     perf.draw = performance.now() - t;
     updateStats(ticked);

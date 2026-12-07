@@ -242,19 +242,35 @@ uniform vec3 uTcM0;       // the stage's tcMods as one affine map (stageTcMatrix
 uniform vec3 uTcM1;
 uniform float uTurb;
 uniform float uTime;
+uniform int uDefN;        // the shader's deformVertexes, as on the world: how many (up to 2)
+uniform vec4 uDefA[2];    // kind (1 wave, 2 move), spread, func, base
+uniform vec4 uDefB[2];    // amp, phase, freq
+uniform vec3 uDefMove[2];
 out vec2 vSt;
 out vec3 vLight;
 out vec3 vWorld;
+float wave(float func, float base, float amp, float x) {
+  x = fract(x);
+  float v = func < 0.5 ? sin(x * 6.2831853) : func < 1.5 ? (x < 0.25 ? x * 4.0 : x < 0.75 ? 2.0 - x * 4.0 : x * 4.0 - 4.0)
+          : func < 2.5 ? (x < 0.5 ? 1.0 : -1.0) : func < 3.5 ? x : 1.0 - x;
+  return base + amp * v;
+}
 vec3 unpack(vec2 ll) {
   float lng = ll.x * 0.0246399424, lat = ll.y * 0.0246399424;   // (2 pi / 255)
   return vec3(cos(lat) * sin(lng), sin(lat) * sin(lng), cos(lng));
 }
 void main() {
   vec3 pm = mix(aPos, aPosB, uLerp) * uPosScale;
+  vec3 aNormal = uPacked == 1 ? normalize(mix(unpack(aLatLng), unpack(aLatLngB), uLerp)) : vec3(0.0, 0.0, 1.0);
+  for (int i = 0; i < 2; i++) {
+    if (i >= uDefN) break;
+    vec4 a = uDefA[i], b = uDefB[i];
+    if (a.x < 1.5) pm += aNormal * wave(a.z, a.w, b.x, b.y + (pm.x + pm.y + pm.z) * a.y + uTime * b.z);
+    else pm += uDefMove[i] * wave(a.z, a.w, b.x, b.y + uTime * b.z);
+  }
   vec4 w = uModel * vec4(pm, 1.0);
   vWorld = w.xyz;
   gl_Position = uProj * uView * w;
-  vec3 aNormal = uPacked == 1 ? normalize(mix(unpack(aLatLng), unpack(aLatLngB), uLerp)) : vec3(0.0, 0.0, 1.0);
   vec3 n = normalize(mat3(uModel) * aNormal);
   vLight = min(uAmbient + uDirected * max(0.0, dot(n, uLightDir)), vec3(1.0));
   vec2 st = aSt;
@@ -1033,7 +1049,7 @@ export class GLRenderer {
       gl.uniform1i(u.uFogOn, fog ? (fadeBy < 0 ? 1 : fadeBy + 1) : 0);
       gl.uniform3f(u.uTint, tint[0], tint[1], tint[2]);
       gl.uniform1f(u.uAlphaMul, opts.alpha ?? 1);
-      gl.uniform1i(u.uLit, 1); gl.uniform1i(u.uTcGen, 0); gl.uniform1f(u.uTurb, 0);
+      gl.uniform1i(u.uLit, 1); gl.uniform1i(u.uTcGen, 0); gl.uniform1f(u.uTurb, 0); gl.uniform1i(u.uDefN, 0);
       gl.uniform3f(u.uTcM0, 1, 0, 0); gl.uniform3f(u.uTcM1, 0, 1, 0);
       this.setBlend(blend);
       gl.cullFace(gl.FRONT);
@@ -1086,6 +1102,13 @@ export class GLRenderer {
       // the surface's shader, stage by stage (RB_StageIteratorGeneric)
       if (passes.cull === 'none') gl.disable(gl.CULL_FACE);
       else { gl.enable(gl.CULL_FACE); gl.cullFace(passes.cull === 'back' ? gl.BACK : gl.FRONT); }
+      const defs = passes.deforms;
+      if (defs.length) {
+        const A = new Float32Array(8), B = new Float32Array(8), M = new Float32Array(6);
+        defs.forEach((d, i) => { A.set([d.kind, d.spread, d.func, d.base], i * 4); B.set([d.amp, d.phase, d.freq, 0], i * 4); M.set(d.move, i * 3); });
+        gl.uniform1i(u.uDefN, defs.length);
+        gl.uniform4fv(u['uDefA[0]'], A); gl.uniform4fv(u['uDefB[0]'], B); gl.uniform3fv(u['uDefMove[0]'], M);
+      }
       for (const s of passes.stages) {
         gl.bindTexture(gl.TEXTURE_2D, this.texture(this.animImage(s.image, s.anim, s.animFps)).tex);
         const rgb = modelStageColor(s, this.time, opts.rgba);

@@ -406,6 +406,15 @@ export function litByDlights(light, x, y, z, lights) {
 // the shooter's color1 times 0.75, fading to nothing (LE_FADE_RGB)
 const RAIL_TIME = 0.4, RAIL_CORE_WIDTH = 6, RAIL_WIDTH = 16, RAIL_SEGMENT = 32;
 
+/**
+ * CG_AddPlayerWeapon's shaderRGBA for the rail gun (its shader's rgbGen entity stages): the owner's color1,
+ * and for a second and a half after a shot rising from nothing as the gun charges again (railFireTime)
+ */
+export function railGunColor(color1, sinceShot = null) {
+  const c = colorFromString(color1 ?? 4), k = sinceShot !== null && sinceShot >= 0 && sinceShot < 1.5 ? sinceShot / 1.5 : 1;
+  return [c[0] * k, c[1] * k, c[2] * k];
+}
+
 /** CG_ColorFromString: a "color1" of 1 to 7 as [r, g, b], 1 blue, 2 green, 4 red summed; anything else white */
 export function colorFromString(v) {
   const n = Math.trunc(Number(v));
@@ -637,7 +646,9 @@ export class FrameState {
     this.extraModels = new Map();   // item model name → the other models of the item
     for (const it of ITEMS) {
       const ms = it.models.split(',');
-      if (ms.length > 1) this.extraModels.set(ms[0], ms.slice(1));
+      // (CG_Item adds the second model for a health, its bubble, and a powerup, its ring, only: the armour
+      // shard's shard_sphere is never drawn)
+      if (ms.length > 1 && (it.kind === 'H' || it.kind === 'P')) this.extraModels.set(ms[0], { names: ms.slice(1), powerup: it.kind === 'P' });
     }
   }
 
@@ -652,7 +663,7 @@ export class FrameState {
       switch (r[0]) {
         case 1: { const ent = r[2], ox = r[6], oy = r[7], oz = r[8]; for (const id of r[16].split(',')) faces.push([+id, ent, ox, oy, oz]); break; }
         case 8: faces.push([r[1], r[2], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[3]]); break;
-        case 2: ents.push({ id: r[1], model: r[2], frame: r[3], weapon: r[4], effects: r[5], x: r[6], y: r[7], z: r[8], pitch: r[9], yaw: r[10], roll: r[11], legsTime: r[12], torsoTime: r[13], pmodel: r[15], anims: r[16] }); break;
+        case 2: ents.push({ id: r[1], model: r[2], frame: r[3], weapon: r[4], effects: r[5], x: r[6], y: r[7], z: r[8], pitch: r[9], yaw: r[10], roll: r[11], legsTime: r[12], torsoTime: r[13], color: r[14], pmodel: r[15], anims: r[16] }); break;
         case 4: sounds.push([r[1], 0, r[2], r[3], r[15], r[6], r[7], r[8], r[9], r[10]]); break;
         case 5: fx.push([r[1], r[2], r[6], r[7], r[8], r[9], r[10], r[11], r[3]]); break;
         case 6: if (r[6] || r[7] || r[8]) this.brushAngles.set(r[1], [r[6], r[7], r[8]]); break;
@@ -1117,7 +1128,7 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
           const [pm, skin] = e.pmodel.split('/');
           const [legs, torso, , cls] = e.anims.split(',');
           r.drawPlayer(pm, skin, +legs, e.legsTime, +torso, e.torsoTime, cls === 'corpse' ? 0 : e.weapon, [e.x, e.y, e.z], e.yaw, time, light,
-            { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), angles: state.playerPose(e, +legs, +torso, cls === 'corpse' || +legs < 6, time, playerAnims(res, pm)) });
+            { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), gunColor: railGunColor(e.color), angles: state.playerPose(e, +legs, +torso, cls === 'corpse' || +legs < 6, time, playerAnims(res, pm)) });
           continue;
         }
         const m = res.models.get(e.model);
@@ -1147,7 +1158,7 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
       const [legs, torso, hp, cls] = e.anims.split(',');
       const isCorpse = cls === 'corpse';
       r.drawPlayer(pm, skin, +legs, e.legsTime, +torso, e.torsoTime, isCorpse ? 0 : e.weapon, [e.x, e.y, e.z], e.yaw, time, light,
-        { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), angles: state.playerPose(e, +legs, +torso, isCorpse || +legs < 6, time, playerAnims(res, pm), isCorpse ? null : +hp) });
+        { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), gunColor: railGunColor(e.color), angles: state.playerPose(e, +legs, +torso, isCorpse || +legs < 6, time, playerAnims(res, pm), isCorpse ? null : +hp) });
       // CG_PlayerPowerups: the haste's smoke behind a runner (LEGS_RUN, LEGS_BACK)
       if (e.effects & 2048 && (+legs === 15 || +legs === 16)) state.hasteTrail(e.id, [e.x, e.y, e.z], time);
       // the flag it carries, behind it (CG_TrailItem)
@@ -1175,9 +1186,10 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
       const z = e.z + 4 + Math.cos(time * 5 + 5) * 4;
       r.drawMd3(m.mdl, 0, [e.x, e.y, z], yawAxis(yaw), null, light);
       const extra = state.extraModels.get(m.name);
-      if (extra) for (const name of extra) {
+      if (extra) for (const name of extra.names) {
         const id = res.byName.get(name);
-        if (id) r.drawMd3(res.models.get(id).mdl, 0, [e.x, e.y, z], yawAxis(-yaw * 0.5), null, light, { blend: name.includes('ring') || name.includes('sphere') ? 'add' : 'opaque' });
+        // a powerup's ring is 12 higher and turns the other way once in 1.024 s; a health's bubble does not turn
+        if (id) r.drawMd3(res.models.get(id).mdl, 0, [e.x, e.y, z + (extra.powerup ? 12 : 0)], yawAxis(extra.powerup ? -((time * 1000) % 1024) * 360 / 1024 : 0), null, light, { blend: name.includes('ring') || name.includes('sphere') ? 'add' : 'opaque' });
       }
       continue;
     }
@@ -1284,14 +1296,14 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
   r.drawAlphaPolys();
 
   // the weapon in hand: the hand model at the eye, the gun on its tag (CG_AddViewWeapon)
-  if (!last.DEAD && !last.MATCH_OVER && !(last.SPECTATOR && !last.FOLLOW_NAME) && last.WEAPON && !opts.noWeapon) drawViewWeapon(r, res, bsp, last, time, view, lights, opts.playerModel);
+  if (!last.DEAD && !last.MATCH_OVER && !(last.SPECTATOR && !last.FOLLOW_NAME) && last.WEAPON && !opts.noWeapon) drawViewWeapon(r, res, bsp, last, time, view, lights, opts.playerModel, opts.railColor);
 
   // 2D
   if (hud) hud.draw(r, last, time, state.messages, { ...opts, ctf: state.ctf, team: state.team });
   return screenTint(last, time);
 }
 
-function drawViewWeapon(r, res, bsp, last, time, view, lights = [], playerModel = PLAYER_MODEL) {
+function drawViewWeapon(r, res, bsp, last, time, view, lights = [], playerModel = PLAYER_MODEL, railColor = 4) {
   const dir = WEAPON_DIR[last.WEAPON];
   if (!dir) return;
   const handId = res.byName.get(`models/weapons2/${dir}/${dir}_hand.md3`);
@@ -1323,7 +1335,8 @@ function drawViewWeapon(r, res, bsp, last, time, view, lights = [], playerModel 
   r.zb.fill(0);
   // CG_AddWeaponWithPowerups: our own powerups on the gun
   const pw = (last.INVIS > 0 ? 256 : 0) | (last.QUAD > 0 ? 512 : 0) | (last.ENVIRO > 0 ? 4096 : 0);
-  r.drawMd3Powered(gun, 0, gunOrigin, gunAxis, null, light, { near: 1 }, pw, time, true);
+  const rgba = last.WEAPON === 64 ? railGunColor(railColor, last.ATTACK_START > 0 ? time - last.ATTACK_START : null) : undefined;
+  r.drawMd3Powered(gun, 0, gunOrigin, gunAxis, null, light, { near: 1, rgba }, pw, time, true);
   // the barrel (the machinegun's, the gauntlet's) hangs on the gun's tag_barrel (CG_AddPlayerWeapon). The
   // gun's _1 and _2 are not parts but its lower levels of detail (machinegun_2 is a rough box)
   const pid = res.byName.get(`models/weapons2/${dir}/${dir}_barrel.md3`);

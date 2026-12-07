@@ -1126,7 +1126,8 @@ export class Renderer {
     if (weaponBit) {
       const wm = this.weaponModel(weaponBit);
       const hand = tagTransform(p.upper, tf, 'tag_weapon', torso.origin, torso.axis);
-      if (wm && hand) this.drawMd3Powered(wm, 0, hand.origin, hand.axis, null, light, opts, pw, time, true);
+      // (the rail gun's glow in its owner's colour: the entity's colour for its shader's rgbGen entity)
+      if (wm && hand) this.drawMd3Powered(wm, 0, hand.origin, hand.axis, null, light, weaponBit === 64 && opts.gunColor ? { ...opts, rgba: opts.gunColor } : opts, pw, time, true);
       // CG_AddPlayerWeapon's muzzle flash, on the gun's tag_flash, while it fires (opts.flash; not the
       // gauntlet's or the railgun's, as in our own view)
       if (wm && hand && opts.flash && weaponBit !== 1 && weaponBit !== 64 && !(pw & 256)) {

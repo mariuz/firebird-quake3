@@ -1253,7 +1253,13 @@ over the surface's two lerped frames, its coordinates the model's own or the eye
 normal in the model's frame (`tcGen environment`, in the vertex shader) through the same tcMods map, its
 colour times the light grid's light on the vertex only for `rgbGen lightingDiffuse` (`RB_CalcDiffuseColor`;
 a surface without a script is lit as before), the entity's colour for `rgbGen entity`, else full bright,
-the depth written by an opaque stage, the cull the script's; in a fog an opaque shader takes the fog as a
+the depth written by an opaque stage, the cull the script's, the vertex moved by the script's
+`deformVertexes` wave and move first (the armour shard's glow swells along its normals). The entity's colour
+is the rail gun's: `frame_all` sends a player's `color1` in its row (d9), `railGunColor` makes it
+`CG_AddPlayerWeapon`'s `shaderRGBA` (in our own view rising from nothing for a second and a half after a
+shot, `railFireTime`) and `drawPlayer` and the view's gun pass it as `opts.rgba`. An item's second model is
+drawn as `CG_Item` draws it: a health's bubble unturned, a powerup's ring 12 higher turning the other way,
+and no other item's (the armour shard's `shard_sphere` is in its list and never shown); in a fog an opaque shader takes the fog as a
 pass after its stages (`uFogOn` 5) and a blended one's stages fade by their blends. A caller that tints or
 fades the model itself (the teleport's flash, the rail's rings), a powerup's shell and an autosprite keep
 the one picture; the patches' vertex normals are their control points'

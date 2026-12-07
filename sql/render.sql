@@ -415,6 +415,7 @@ BEGIN
                        + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.invis_finished > :tn, 256, 0) + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.regen_finished > :tn, 1024, 0)
                        + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.haste_finished > :tn, 2048, 0) + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.enviro_finished > :tn, 4096, 0),
              e.x, e.y, e.z, e.pitch, e.yaw, e.roll, e.legs_time, e.torso_time,
+             IIF(e.pmodel IS NULL, NULL, e.color1),   -- a player's "color1": its rail gun glows in it
              e.pmodel, e.pskin, e.legs_anim, e.torso_anim, e.health, e.classname, e.cluster, e.clusters, (SELECT l.area FROM leaves l WHERE l.id = e.leaf)
         FROM ents e LEFT JOIN models m ON m.id = e.model_id
        WHERE (m.kind IN ('M', 'S') OR e.pmodel IS NOT NULL) AND e.id <> :pe AND e.id <> :fid
@@ -426,7 +427,7 @@ BEGIN
          AND (e.x - :ex) * :fx + (e.y - :ey) * :fy + (e.z - :ez) * :fz + COALESCE(m.radius, 0) + IIF(e.movetype IN (9, 10) OR e.pmodel IS NOT NULL, 300, 64) >= :nearz
          AND ABS((e.x - :ex) * :rx + (e.y - :ey) * :ry + (e.z - :ez) * :rz)
              <= ((e.x - :ex) * :fx + (e.y - :ey) * :fy + (e.z - :ez) * :fz + COALESCE(m.radius, 0) + 64) * :kx + COALESCE(m.radius, 0) + IIF(e.movetype IN (9, 10) OR e.pmodel IS NOT NULL, 300, 64)
-        INTO i1, i2, i3, i4, i5, d1, d2, d3, d4, d5, d6, d7, d8, pm, ps, la, ta, hp, cn, cl, cls, ea
+        INTO i1, i2, i3, i4, i5, d1, d2, d3, d4, d5, d6, d7, d8, d9, pm, ps, la, ta, hp, cn, cl, cls, ea
   DO
   BEGIN
     IF (clusters_visible(pvs, cls, COALESCE(cl, (SELECT l.cluster FROM leaves l WHERE l.id = point_leaf(:d1, :d2, :d3)))) = 0) THEN CONTINUE;
@@ -435,7 +436,7 @@ BEGIN
     lst = la || ',' || ta || ',' || hp || ',' || cn;
     SUSPEND;
   END
-  i1 = NULL; i2 = NULL; i3 = NULL; i4 = NULL; i5 = NULL; d1 = NULL; d2 = NULL; d3 = NULL; d4 = NULL; d5 = NULL; d6 = NULL; d7 = NULL; d8 = NULL; s = NULL; lst = NULL;
+  i1 = NULL; i2 = NULL; i3 = NULL; i4 = NULL; i5 = NULL; d1 = NULL; d2 = NULL; d3 = NULL; d4 = NULL; d5 = NULL; d6 = NULL; d7 = NULL; d8 = NULL; d9 = NULL; s = NULL; lst = NULL;
   kind = 4;
   FOR SELECT se.id, se.ent_id, se.chan, se.vol, se.attn, se.x, se.y, se.z, se.snd FROM sound_events se WHERE se.id > :last_sound ORDER BY se.id
         INTO i1, i2, i3, d1, d2, d3, d4, d5, s DO SUSPEND;
@@ -541,6 +542,7 @@ BEGIN
   -- player's body, which only mirror views draw: RF_THIRD_PERSON)
   kind = 2;
   FOR SELECT e.id, e.model_id, e.frame, e.weapon, e.effects, e.x, e.y, e.z, e.pitch, e.yaw, e.roll, e.legs_time, e.torso_time,
+             IIF(e.pmodel IS NULL, NULL, e.color1),
              e.pmodel, e.pskin, e.legs_anim, e.torso_anim, e.health, e.classname, e.cluster, e.clusters
         FROM ents e LEFT JOIN models m ON m.id = e.model_id
        WHERE (m.kind IN ('M', 'S') OR e.pmodel IS NOT NULL)
@@ -550,7 +552,7 @@ BEGIN
          AND (e.x - :ex) * :fx + (e.y - :ey) * :fy + (e.z - :ez) * :fz + COALESCE(m.radius, 0) + 64 >= :nearz
          AND ABS((e.x - :ex) * :rx + (e.y - :ey) * :ry + (e.z - :ez) * :rz)
              <= ((e.x - :ex) * :fx + (e.y - :ey) * :fy + (e.z - :ez) * :fz + COALESCE(m.radius, 0) + 64) * :kx + COALESCE(m.radius, 0) + 64
-        INTO i1, i2, i3, i4, i5, d1, d2, d3, d4, d5, d6, d7, d8, pm, ps, la, ta, hp, cn, cl, cls
+        INTO i1, i2, i3, i4, i5, d1, d2, d3, d4, d5, d6, d7, d8, d9, pm, ps, la, ta, hp, cn, cl, cls
   DO
   BEGIN
     IF (clusters_visible(pvs, cls, COALESCE(cl, (SELECT l.cluster FROM leaves l WHERE l.id = point_leaf(:d1, :d2, :d3)))) = 0) THEN CONTINUE;

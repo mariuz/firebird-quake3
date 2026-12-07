@@ -6,7 +6,7 @@
 //   node scripts/view-test.mjs
 
 import fs from 'node:fs';
-import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, swingAngle, movementDir, playerAngles, runLerpFrame, mapTorsoToWeaponFrame, viewTorsoFrame, viewHandFrames, underwaterFov, sceneLights, gunFlashOrigin, litByDlights, MAX_DLIGHTS, drawRail, drawBolt, findPortals, portalView, mirrorView, portalFade, cameraRoll, perpendicular, floorBelow, floorUnderBox, drawShadows, colorFromString, boltImpact, ringStages, bulletStages, RING_TIME, followBolt, followOtherBolt, spriteExplosion, EXPLOSIONS } from '../src/scene.js';
+import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, swingAngle, movementDir, playerAngles, runLerpFrame, mapTorsoToWeaponFrame, viewTorsoFrame, viewHandFrames, underwaterFov, sceneLights, gunFlashOrigin, litByDlights, MAX_DLIGHTS, drawRail, drawBolt, findPortals, portalView, mirrorView, portalFade, cameraRoll, perpendicular, floorBelow, floorUnderBox, drawShadows, colorFromString, railGunColor, boltImpact, ringStages, bulletStages, RING_TIME, followBolt, followOtherBolt, spriteExplosion, EXPLOSIONS } from '../src/scene.js';
 import { Renderer, tagTransform, mulAxis, anglesAxis, yawAxis, animLerp, lerpFrames, nearFrame, autospriteQuads, fogST, fogFactor, md3Lod, entityFog, clipFace, polyFog, fogFade } from '../src/renderer.js';
 import { parseDeform, waveValue, deformVertex, envTexCoords, parseShaderScript, surfaceLook, shellMesh, eyeInModel, stageBrightness, stageTcMatrix, stageColor, stageAlpha, shaderStages, modelPasses, modelStageColor, fogAdjust, blendFogAdjust, specularAlpha, SPECULAR_LIGHT } from '../src/shader.js';
 import { Md3, parseAnimationCfg, parseSkin } from '../src/md3.js';
@@ -1051,6 +1051,13 @@ models/x/ball
   { map models/x/ball.tga
     blendFunc GL_ONE GL_ONE }
 }
+models/x/glow
+{
+  deformVertexes wave 100 sin 1 0 0 0
+  { map models/x/glow.tga
+    blendFunc GL_ONE GL_ONE
+    tcGen environment }
+}
 models/x/empty
 {
   surfaceparm nodraw
@@ -1068,6 +1075,10 @@ models/x/empty
   assert(rail.cull === 'none' && !rail.opaque && rail.stages[0].rgb.kind === 'entity' && eq(modelStageColor(rail.stages[0], 0, [0, 1, 0.5]), [0, 1, 0.5]) && eq(modelStageColor(rail.stages[0], 0), [1, 1, 1])
     && Math.abs(stageTcMatrix(rail.stages[0], 0.25)[5] - 0.25) < 1e-9,
     'rgbGen entity takes the entity\'s colour (white when it has none); the stage scrolls by its tcMod');
+  const swell = modelPasses(sh.get('models/x/glow')).deforms;
+  assert(swell.length === 1 && swell[0].kind === 1 && swell[0].base === 1 && Math.abs(swell[0].spread - 0.01) < 1e-9 && armor.deforms.length === 0
+    && eq(railGunColor(6), [1, 1, 0]) && eq(railGunColor(4, 0.75), [0.5, 0, 0]) && eq(railGunColor(4, 2), [1, 0, 0]) && eq(railGunColor(undefined), [1, 0, 0]),
+    'a model shader\'s deformVertexes wave goes with its passes; the rail gun\'s colour is its owner\'s color1, rising from nothing for a second and a half after a shot');
   assert(fluid.cull === 'back' && fluid.stages[0].alphaTest === 1 && modelPasses(sh.get('models/x/ball')) === null && modelPasses(sh.get('models/x/empty')) === null,
     'cull back and alphaFunc are the script\'s; an autosprite and a shader with no picture are not drawn by stages');
 }

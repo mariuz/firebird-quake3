@@ -173,6 +173,10 @@ const assist = (await frags(pe)) - f0b, capBot = (await frags(redBot.ID)) - rb0;
 const asMedal = await award(pe), botMedal = await award(redBot.ID), asSound = (await sounds(sndA)).includes('sound/feedback/assist');
 const botRow = (await frame()).find((r) => r[0] === 2 && r[1] === redBot.ID);   // (when it is in view, the frame has its medal's bit)
 const overHead = (await q(`SELECT e.id, BIN_AND(e.effects, 3670016) m FROM ents e WHERE e.id IN (${pe}, ${redBot.ID})`));
+// (and its "color1", for the rail gun's glow; an item's row has none)
+const botColor = (await q(`SELECT color1 c FROM ents WHERE id = ${redBot.ID}`))[0].C;
+assert((!botRow || botRow[14] === botColor) && (await frame()).filter((r) => r[0] === 2 && r[15] === null).every((r) => r[14] === null),
+  `a player's row in the frame carries its rail colour (${botRow ? botRow[14] : 'the bot is out of view'}), an item's none`);
 assert(capMedal.A === 4 && capMedal.T < 1 && (!botRow || (botRow[5] & 524288) !== 0) && defMedal.A === 6 && defSound && asMedal.A === 5 && asSound && botMedal.A === 4 && overHead.every((r) => r.M === 0),
   `the medals: a capture's (${capMedal.A}), a defence's (${defMedal.A}, "defense" said), an assist's (${asMedal.A}, "assist" said), the capturing bot's (${botMedal.A}); none kept in the entity's own effects`);
 assert(defence === 2 && hurt.H < 1 && danger === 3 && assist === 3 && capBot === 5,

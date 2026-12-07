@@ -322,7 +322,8 @@ export function shaderStages(sh) {
  * tcGen environment, through its tcMods) and its colour: rgbGen lightingDiffuse is the light grid's light on
  * the vertex (RB_CalcDiffuseColor), entity the entity's colour, wave and const as on the world, the others
  * full bright. `cull` is the script's, `opaque` whether the first stage replaces what is behind (the fog is
- * then a pass after the stages, else each blended stage fades by its blend). null for a shader with no
+ * then a pass after the stages, else each blended stage fades by its blend), `deforms` its deformVertexes wave
+ * and move (RB_DeformTessGeometry, on the lerped vertex in the model's frame). null for a shader with no
  * picture, or an autosprite (drawn as the sprite it is).
  */
 export function modelPasses(sh) {
@@ -335,7 +336,8 @@ export function modelPasses(sh) {
     s.env = s.tcGen === 'environment';
     s.alphaTest = s.alphaFunc === 'GE128' ? 1 : s.alphaFunc === 'GT0' ? 2 : s.alphaFunc === 'LT128' ? 3 : 0;
   }
-  return { cull: sh.cull, opaque: stages[0].opaque, stages };
+  // deformVertexes wave and move, the first two (the armour shard's glow swells along its normals)
+  return { cull: sh.cull, opaque: stages[0].opaque, stages, deforms: sh.deforms.map(parseDeform).filter(Boolean).slice(0, 2) };
 }
 
 /** A model stage's colour at a time: the entity's for rgbGen entity, else the stage's own (1 when lit) */
