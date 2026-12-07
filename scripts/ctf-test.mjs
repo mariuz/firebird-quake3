@@ -179,34 +179,101 @@ assert(defence === 2 && hurt.H < 1 && danger === 3 && assist === 3 && capBot ===
   `the bonuses: a frag at our flag is worth ${defence} (one for the defence), of one that just hurt our carrier ${danger} (two more), and a teammate's capture ${assist} to us (one for the flag we sent home, two for the carrier we fragged) and ${capBot} to it`);
 await db.exec(`UPDATE game SET red_score = ${1}, blue_score = 0`);
 
-// a teammate with their flag is gone with: the attackers accompany the carrier
+// the team's orders (BotCTFOrders): who defends, who goes for the flag and who goes with the carrier, by how
+// the flags stand, the team's size and its strategy; the team is taken nearest its own base first
 await db.exec("UPDATE ents SET health = 100, deadflag = 0, enemy_id = NULL WHERE classname = 'bot' AND health <= 0");
-await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144) WHERE id = ${redBot.ID}`);
-await db.exec(`UPDATE ents SET solid = 0, alpha = 1 WHERE id = ${blueFlag.ID}`);
-for (const b of await q("SELECT id FROM ents WHERE classname = 'bot' ORDER BY id")) await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${b.ID})`);
-const escort = await q(`SELECT e.id, e.acc_id, e.get_id, e.def_id FROM ents e WHERE e.classname = 'bot' AND e.pteam = 1 AND e.id <> ${redBot.ID} ORDER BY e.id`);
-const [carr] = await q(`SELECT e.get_id, e.def_id FROM ents e WHERE e.id = ${redBot.ID}`);
-assert(carr.GET_ID === redFlag.ID && escort.some((b) => b.ACC_ID === redBot.ID) && escort.every((b) => b.ACC_ID === redBot.ID || b.DEF_ID === redFlag.ID),
-  `a teammate has their flag: it makes for our base, and the attackers go with it (${escort.filter((b) => b.ACC_ID === redBot.ID).length} of ${escort.length}; the defender stays)`);
 await db.exec('EXECUTE PROCEDURE ctf_reset_flag(1)'); await db.exec('EXECUTE PROCEDURE ctf_reset_flag(2)');
-await db.exec("UPDATE ents SET acc_id = NULL, get_id = NULL, def_id = NULL, ctf_goal = 0 WHERE classname = 'bot'");
+await db.exec(`UPDATE ents SET effects = BIN_AND(effects, BIN_NOT(393216)) WHERE classname IN ('player', 'bot')`);
+await hold();
+{
+  const ids = (await q("SELECT id FROM ents WHERE classname IN ('player', 'bot') ORDER BY id")).map((e) => e.ID);
+  // team: 1 or 2; members: ids nearest the base first; strat 0 passive, 1 aggressive; mine/theirs: who has the
+  // team's own flag (an enemy) and who of the team has the enemy's (an index into members)
+  const orders = async (team, members, strat, oursTaken, carrier) => {
+    const base = team === 1 ? redFlag : blueFlag, enemy = ids.find((id) => !members.includes(id));
+    await db.exec(`UPDATE ents SET pteam = ${3 - team}, effects = BIN_AND(effects, BIN_NOT(393216)), ctf_role = 0 WHERE classname IN ('player', 'bot')`);
+    for (const [k, id] of members.entries()) await db.exec(`UPDATE ents SET pteam = ${team}, x = ${base.X + 100 + k * 300}, y = ${base.Y}, z = ${base.Z} WHERE id = ${id}`);
+    if (oursTaken) await db.exec(`UPDATE ents SET effects = BIN_OR(effects, ${team === 1 ? 131072 : 262144}) WHERE id = ${enemy}`);
+    if (carrier !== null) await db.exec(`UPDATE ents SET effects = BIN_OR(effects, ${team === 1 ? 262144 : 131072}) WHERE id = ${members[carrier]}`);
+    await db.exec(`UPDATE game SET ctf_strat1 = ${strat}, ctf_strat2 = ${strat}`);
+    await db.exec(`EXECUTE PROCEDURE ctf_orders(${team})`);
+    const roles = await q(`SELECT id, ctf_role r FROM ents WHERE id IN (${members.join()})`);
+    return members.map((id) => roles.find((r) => r.ID === id).R).join('');
+  };
+  const bots = ids.filter((id) => id !== pe);
+  const stood = await q("SELECT id, x, y, z FROM ents WHERE classname IN ('player', 'bot')");
+  // [members, strategy, our flag taken, the carrier among us, the roles expected: 1 defend, 2 get, 3 accompany]
+  const cases = [
+    ['both flags home, three, passive', bots.slice(0, 3), 0, false, null, '112'],
+    ['both flags home, three, aggressive', bots.slice(0, 3), 1, false, null, '122'],
+    ['ours taken, three, passive', bots.slice(0, 3), 0, true, null, '122'],
+    ['ours taken, three, aggressive', bots.slice(0, 3), 1, true, null, '222'],
+    ['we have theirs, three, the carrier in the middle', bots.slice(0, 3), 0, false, 1, '101'],
+    ['we have theirs, three, the carrier nearest', bots.slice(0, 3), 0, false, 0, '011'],
+    ['both taken, three, the carrier in the middle', bots.slice(0, 3), 0, true, 1, '302'],
+    ['both flags home, two', bots.slice(0, 2), 0, false, null, '12'],
+    ['ours taken, two, aggressive', bots.slice(0, 2), 1, true, null, '22'],
+    ['we have theirs, two, the carrier nearest', bots.slice(0, 2), 0, false, 0, '01'],
+    ['both taken, two, the carrier farthest', bots.slice(0, 2), 0, true, 1, '20'],
+    ['both flags home, four, passive', bots.slice(0, 4), 0, false, null, '1122'],
+    ['ours taken, four, passive', bots.slice(0, 4), 0, true, null, '1022'],
+    ['ours taken, four, aggressive', bots.slice(0, 4), 1, true, null, '1222'],
+    ['we have theirs, four, the carrier farthest', bots.slice(0, 4), 0, false, 3, '1100'],
+    ['we have theirs, four, the carrier nearest', bots.slice(0, 4), 0, false, 0, '0103'],
+    ['both taken, four, the carrier farthest', bots.slice(0, 4), 0, true, 3, '3320'],
+    ['one alone', bots.slice(0, 1), 0, false, null, '2'],
+  ];
+  const got = [];
+  for (const [name, members, strat, taken, carrier, want] of cases) { const r = await orders(1, members, strat, taken, carrier); if (r !== want) got.push(`${name}: ${r}, not ${want}`); }
+  assert(got.length === 0, `the team's orders in ${cases.length} cases of flags, team size and strategy are Quake III's${got.length ? ` (${got.join('; ')})` : ' (three passive with the flags home: two defend, one gets the flag)'}`);
 
-// the bots' flag play: with both flags home one of each team's bots defends its base and the others go for the
-// enemy flag; one of them takes it and brings it home
+  // what a bot makes of its order: the carrier home, a defender to the base, the escort with the carrier
+  await orders(1, bots.slice(0, 4), 0, false, 0);
+  await db.exec("UPDATE ents SET acc_id = NULL, get_id = NULL, def_id = NULL, ctf_goal = 0 WHERE classname = 'bot'");
+  await db.exec('UPDATE game SET ctf_sig1 = NULL, ctf_sig2 = NULL');
+  for (const id of bots.slice(0, 4)) await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${id})`);
+  const g = await q(`SELECT id, get_id, def_id, acc_id, ctf_role r FROM ents WHERE id IN (${bots.slice(0, 4).join()}) ORDER BY id`);
+  const of = (k) => g.find((r) => r.ID === bots[k]);
+  assert(of(0).GET_ID === redFlag.ID && of(1).DEF_ID === redFlag.ID && of(3).ACC_ID === bots[0] && of(2).GET_ID === null && of(2).DEF_ID === null && of(2).ACC_ID === null,
+    `with their flag ours: the carrier makes for our base, the nearest other defends it, the farthest goes with the carrier, and the one between is left to itself`);
+  // new orders come three seconds after the flags change, not at once
+  await db.exec(`UPDATE ents SET effects = BIN_AND(effects, BIN_NOT(393216)) WHERE id = ${bots[0]}`);
+  await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${bots[1]})`);
+  const before = (await q(`SELECT ctf_role r FROM ents WHERE id = ${bots[3]}`))[0].R;
+  await tic(70);
+  await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${bots[1]})`);
+  const after = (await q(`SELECT ctf_role r FROM ents WHERE id = ${bots[3]}`))[0].R;
+  assert(before === 3 && after === 2, `the flag home again, the escort keeps its order (${before}) until new ones come three seconds on (${after}: get the flag)`);
+
+  // the player is told its part by the team's first bot
+  await db.exec('EXECUTE PROCEDURE player_respawn');
+  const m0 = (await q('SELECT COALESCE(MAX(id), 0) m FROM messages'))[0].M;
+  await orders(1, [bots[0], pe, bots[1]], 0, false, null);
+  const told = (await q(`SELECT msg FROM messages WHERE id > ${m0} ORDER BY id`)).map((r) => r.MSG.trim());
+  assert((await q(`SELECT ctf_role r FROM ents WHERE id = ${pe}`))[0].R === 1 && told.length === 1 && /Player (defend|guard) the base/.test(told[0]), `the player has its place in the order (the second nearest of three) and is told it: "${told[0]}"`);
+
+  // a carrier always retreats: no keenness for a fight, and its retreat is the way home
+  await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144), health = 200, armor = 200 WHERE id = ${bots[0]}`);
+  const [car] = await q(`SELECT bot_aggression(${bots[0]}, ${bots[4]}) a, bot_retreat_goal(${bots[0]}) g FROM rdb$database`);
+  assert(car.A === 0 && car.G === redFlag.ID, `a bot with the flag wants no fight however well it is (aggression ${car.A}) and retreats to its base`);
+
+  // the teams as they were, everyone where it stood
+  for (const e of stood) await db.exec(`UPDATE ents SET x = ${e.X}, y = ${e.Y}, z = ${e.Z} WHERE id = ${e.ID}`);
+  for (const e of all) await db.exec(`UPDATE ents SET pteam = ${e.PTEAM}, effects = BIN_AND(effects, BIN_NOT(393216)), ctf_role = 0, health = 100, armor = 0 WHERE id = ${e.ID}`);
+  await db.exec('UPDATE game SET ctf_strat1 = 0, ctf_strat2 = 0, ctf_sig1 = NULL, ctf_sig2 = NULL, ctf_ord1 = NULL, ctf_ord2 = NULL');
+  await db.exec("UPDATE ents SET acc_id = NULL, get_id = NULL, def_id = NULL, ctf_goal = 0 WHERE classname = 'bot'");
+}
+
+// the bots' flag play: a bot alone on its team goes for the enemy flag and brings it home
 if ((await q('SELECT deadflag d FROM ents WHERE id = ' + pe))[0].D) await db.exec('EXECUTE PROCEDURE player_respawn');
 await db.exec('EXECUTE PROCEDURE set_spectator(1)');
 while ((await buildWaypoints(db, 1e9, 1e9)) > 0);
-// (asked of each bot as it stands, held: once they are let go a fight may have one dead or after its enemy)
 await db.exec("UPDATE ents SET health = 100, deadflag = 0, enemy_id = NULL WHERE classname = 'bot' AND health <= 0");
-for (const b of await q("SELECT id FROM ents WHERE classname = 'bot' ORDER BY id")) await db.exec(`EXECUTE PROCEDURE bot_ctf_goals(${b.ID})`);
-const roles = await q("SELECT e.id, e.bot, e.pteam, e.get_id, e.def_id, e.ctf_goal FROM ents e WHERE e.classname = 'bot' ORDER BY e.id");
-const baseOf = { 1: redFlag.ID, 2: blueFlag.ID };
-const defenders = roles.filter((b) => b.DEF_ID === baseOf[b.PTEAM]), attackers = roles.filter((b) => b.GET_ID === baseOf[3 - b.PTEAM]);
-assert(defenders.length === 2 && defenders[0].PTEAM !== defenders[1].PTEAM && attackers.length === roles.length - 2 && roles.every((b) => b.CTF_GOAL === 1),
-  `the bots split up: ${defenders.map((b) => b.BOT.trim()).join(' and ')} defend their bases, ${attackers.map((b) => b.BOT.trim()).join(', ')} go for the enemy flag`);
+const runner = (await q("SELECT e.id, e.bot FROM ents e WHERE e.classname = 'bot' AND e.pteam = 1 ORDER BY e.id"))[0];
+// (the others out of its team, so that the orders are for it alone, whatever the flags do)
+await db.exec(`UPDATE ents SET pteam = 2 WHERE classname = 'bot' AND id <> ${runner.ID}`);
 // one of the attackers alone, the others held (a fight on the way is chance, and was a red build once): it takes
 // the enemy flag and brings it home for a capture
-const runner = attackers[0];
 await db.exec(`UPDATE ents SET nextthink = 0 WHERE id = ${runner.ID}`);
 // (held and out of the arena: a bot standing still at a flag or in a doorway is in the way)
 await db.exec(`UPDATE ents SET nextthink = 1e9, enemy_id = NULL, x = x + 20000, solid = 0 WHERE classname = 'bot' AND id <> ${runner.ID}`);

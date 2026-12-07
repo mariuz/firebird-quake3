@@ -392,11 +392,23 @@ sound, the lead state. Each tic:
    and the flag the player carries, for the icons beside the HUD's scores and over the status bar; a
    carrier is drawn with the flag behind it (`flagTrail`, `CG_TrailItem`) and lights its surroundings in
    the flag's colour. The bots' part is `bot_ctf_goals`, each think: with the enemy flag, home (staying about
-   the base while their own flag is away); a flag lying dropped is gone for; else the team's bots are split,
-   one in two or three defending the base and the others going for the enemy flag, through the same
-   `get_id` and `def_id` an order of the player's uses (an order stands, `ents.ctf_goal` telling the two
-   apart); a defender whose flag was taken is after the carrier, and an attacker whose teammate has their
-   flag goes with that teammate (`acc_id`, the accompanying of an order without its talk). The flags' models, icons and sounds are
+   the base while their own flag is away); a flag lying dropped is gone for; else the bot does its team's order, `ents.ctf_role`,
+   through the same `get_id`, `def_id` and `acc_id` an order of the player's uses (an order stands,
+   `ents.ctf_goal` telling the two apart): defend the base, get the flag, or go with our flag carrier (the
+   accompanying of an order without its talk); a defender whose flag was taken, and one sent for a flag we
+   already have, is after who has ours. The orders are `ctf_orders`, which is `BotCTFOrders`: the team (the
+   player with it, a spectator not) is taken nearest its own base first (the straight distance for
+   `BotSortTeamMatesByBaseTravelTime`'s travel time), and by which flags are away the first so many defend
+   and the last so many attack: half and four in ten with both home, three and six in ten with ours away,
+   six in ten and three (who go with the carrier) with theirs ours, four in ten with the carrier and half
+   after our flag with both away, each case naming its own for teams of two and three; an aggressive team
+   moves one tenth from the defence to the attack. `ctf_team_ai` is `BotTeamAI`'s part: new orders three
+   seconds after the team's size or the flags' state changed (`game.ctf_sig1`, `ctf_ord1` and the blue
+   team's), and after four minutes without a capture the strategy turns with a chance of 0.4
+   (`ctf_strat1`, `ctf_cap1`). The team's first bot tells the player its part (`cmd_defendbase`,
+   `cmd_getflag`, `cmd_accompany` of the botfiles). A bot with a flag never wants the fight
+   (`BotWantsToRetreat`): `bot_aggression` is 0 for it and `bot_retreat_goal` is its base, so it fights on
+   the run home. The flags' models, icons and sounds are
    not in the demo's pak: `scripts/fetch-maps.mjs` writes them from OpenArena into `public/pak/ctf.pk3`,
    which the page and the tests put under the demo's pak, with eight of OpenArena's capture the flag arenas
    in the map packs. Getting the bots to the flag found a fault in the waypoint builder: `wp_walkable`'s

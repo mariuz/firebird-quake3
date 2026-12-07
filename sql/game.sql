@@ -40,6 +40,7 @@ CREATE OR ALTER PROCEDURE ctf_frag_bonus (attacker INTEGER, victim INTEGER) AS B
 CREATE OR ALTER PROCEDURE bot_ctf_goals (eid INTEGER) AS BEGIN END^
 CREATE OR ALTER PROCEDURE flag_return (eid INTEGER) AS BEGIN END^
 CREATE OR ALTER PROCEDURE ctf_hurt_carrier (targ INTEGER, attacker INTEGER) AS BEGIN END^
+CREATE OR ALTER FUNCTION ctf_base (tm SMALLINT) RETURNS INTEGER AS BEGIN RETURN NULL; END^
 
 -- ── utilities ─────────────────────────────────────────────────────────────
 CREATE OR ALTER PROCEDURE snd (eid INTEGER, chan SMALLINT, name VARCHAR(64), vol DOUBLE PRECISION, attn DOUBLE PRECISION)

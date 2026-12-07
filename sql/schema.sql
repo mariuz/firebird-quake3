@@ -55,6 +55,17 @@ CREATE TABLE game (
   blue_score     INTEGER DEFAULT 0 NOT NULL,
   team_lead      SMALLINT DEFAULT 0 NOT NULL,           -- who leads, as last announced: 0 tied 1 red 2 blue
   capturelimit   INTEGER DEFAULT 8 NOT NULL,            -- capture the flag (ctf.sql): the captures that win
+  -- the teams' flag orders (ctf_team_ai, BotTeamAI's GT_CTF case): the strategy (0 passive, 1 aggressive), what
+  -- the orders were given for (the team's size and how the flags stood), when new ones are due, and when the
+  -- strategy was last thought over (four minutes without a capture)
+  ctf_strat1     SMALLINT DEFAULT 0 NOT NULL,
+  ctf_strat2     SMALLINT DEFAULT 0 NOT NULL,
+  ctf_sig1       INTEGER,
+  ctf_sig2       INTEGER,
+  ctf_ord1       DOUBLE PRECISION,
+  ctf_ord2       DOUBLE PRECISION,
+  ctf_cap1       DOUBLE PRECISION,
+  ctf_cap2       DOUBLE PRECISION,
   ctf_carrier    INTEGER,                               -- who dropped a flag last and when, for the bonus of who fragged it
   ctf_drop_time  DOUBLE PRECISION DEFAULT 0 NOT NULL,
   not_leader     SMALLINT DEFAULT 0 NOT NULL,           -- 1: the player said it will not lead its team (notleader[client]): the bots find a leader among themselves
@@ -426,6 +437,7 @@ CREATE TABLE ents (
   acc_arrived SMALLINT DEFAULT 0 NOT NULL,
   get_id     INTEGER,                       -- a bot told to get an item (LTG_GETITEM, chat.sql): which, and until when
   get_until  DOUBLE PRECISION,
+  ctf_role   SMALLINT DEFAULT 0 NOT NULL,   -- the team's order (ctf_orders): 0 none, 1 defend the base, 2 get the flag, 3 go with the flag carrier
   ctf_goal   SMALLINT DEFAULT 0 NOT NULL,   -- 1: its get_id or def_id is its own flag play (bot_ctf_goals), not an order
   ctf_hurt     DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- capture the flag's teamState: when it last hurt the enemy's flag
   ctf_returned DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- carrier (lasthurtcarrier), returned its flag (lastreturnedflag)

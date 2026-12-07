@@ -166,6 +166,7 @@ BEGIN
     UPDATE ents e SET e.effects = BIN_AND(e.effects, BIN_NOT(393216)) WHERE e.id = :other;
     UPDATE game g SET g.red_score = g.red_score + IIF(:tm = 1, 1, 0), g.blue_score = g.blue_score + IIF(:tm = 2, 1, 0) WHERE g.id = 1;
     EXECUTE PROCEDURE add_score(other, 5);                       -- CTF_CAPTURE_BONUS
+    UPDATE game g SET g.ctf_cap1 = now_(), g.ctf_cap2 = now_() WHERE g.id = 1;   -- (the bots' lastflagcapture_time)
     EXECUTE PROCEDURE give_award(other, 4);                      -- EF_AWARD_CAP
     -- the assists: a teammate that sent the team's flag home in the last 10 seconds gets a frag
     -- (CTF_RETURN_FLAG_ASSIST_BONUS), one that fragged the enemy's carrier in the last 10 seconds two
@@ -291,14 +292,121 @@ END^
 -- and the others go for the enemy flag, or go with the teammate that has it; a defender whose flag was taken is
 -- after the carrier. These goals are the
 -- bot's own (ctf_goal 1) and give way to an order of the player's (chat.sql), which they take up again after.
+-- one of team tm's players: a bot of it, or the player when it plays (a spectator is of no team)
+CREATE OR ALTER FUNCTION ctf_playing (eid INTEGER, tm SMALLINT) RETURNS SMALLINT
+AS
+BEGIN
+  RETURN IIF(EXISTS (SELECT 1 FROM ents e WHERE e.id = :eid AND e.pteam = :tm
+                        AND (e.classname = 'bot' OR (e.classname = 'player' AND (SELECT p.spectator FROM player p WHERE p.id = 1) = 0))), 1, 0);
+END^
+
+-- BotCTFOrders (ai_team.c): who of a team defends the base, who goes for the enemy flag and who goes with our
+-- flag carrier, by how the two flags stand (BothFlagsAtBase, EnemyFlagNotAtBase, FlagNotAtBase,
+-- BothFlagsNotAtBase), the team's size and its strategy. The team is taken in the order of the way to its own
+-- base, the nearest first (BotSortTeamMatesByBaseTravelTime; here the straight distance): the first are the
+-- defenders, the last the attackers, and with two or three each case names its own. The player is one of the
+-- team and is told its part by the team's first bot (cmd_defendbase, cmd_getflag, cmd_accompany); the bots are
+-- not told, they have it in ctf_role. A bot alone goes for the flag.
+CREATE OR ALTER PROCEDURE ctf_orders (tm SMALLINT)
+AS
+DECLARE n INTEGER; DECLARE fs SMALLINT; DECLARE strat SMALLINT; DECLARE carrier INTEGER; DECLARE i INTEGER = 0; DECLARE m INTEGER;
+DECLARE role SMALLINT; DECLARE def INTEGER; DECLARE att INTEGER; DECLARE leader INTEGER; DECLARE pe INTEGER; DECLARE base INTEGER;
+DECLARE bx DOUBLE PRECISION; DECLARE by_ DOUBLE PRECISION; DECLARE bz DOUBLE PRECISION; DECLARE ci INTEGER; DECLARE sa INTEGER; DECLARE sb INTEGER;
+DECLARE cls VARCHAR(40);
+BEGIN
+  SELECT IIF(:tm = 1, g.ctf_strat1, g.ctf_strat2) FROM game g WHERE g.id = 1 INTO strat;
+  fs = IIF(ctf_status(tm) <> 0, 2, 0) + IIF(ctf_status(3 - tm) <> 0, 1, 0);
+  carrier = ctf_carrier(3 - tm);
+  base = ctf_base(tm);
+  SELECT b.x, b.y, b.z FROM ents b WHERE b.id = :base INTO bx, by_, bz;
+  IF (bx IS NULL) THEN EXIT;
+  pe = player_ent();
+  SELECT COUNT(*) FROM ents e WHERE ctf_playing(e.id, :tm) = 1 INTO n;
+  SELECT MIN(e.id) FROM ents e WHERE e.classname = 'bot' AND e.pteam = :tm INTO leader;
+  -- the shares of a team of four or more
+  IF (fs = 0) THEN BEGIN def = IIF(strat = 0, MINVALUE(5, CAST(FLOOR(n * 0.5e0 + 0.5e0) AS INTEGER)), MINVALUE(4, CAST(FLOOR(n * 0.4e0 + 0.5e0) AS INTEGER)));
+                         att = IIF(strat = 0, MINVALUE(4, CAST(FLOOR(n * 0.4e0 + 0.5e0) AS INTEGER)), MINVALUE(5, CAST(FLOOR(n * 0.5e0 + 0.5e0) AS INTEGER))); END
+  ELSE IF (fs = 1) THEN BEGIN def = MINVALUE(6, CAST(FLOOR(n * 0.6e0 + 0.5e0) AS INTEGER)); att = MINVALUE(3, CAST(FLOOR(n * 0.3e0 + 0.5e0) AS INTEGER)); END
+  ELSE IF (fs = 2) THEN BEGIN def = IIF(strat = 0, MINVALUE(3, CAST(FLOOR(n * 0.3e0 + 0.5e0) AS INTEGER)), MINVALUE(2, CAST(FLOOR(n * 0.2e0 + 0.5e0) AS INTEGER)));
+                              att = IIF(strat = 0, MINVALUE(6, CAST(FLOOR(n * 0.6e0 + 0.5e0) AS INTEGER)), MINVALUE(7, CAST(FLOOR(n * 0.7e0 + 0.5e0) AS INTEGER))); END
+  ELSE BEGIN def = MINVALUE(4, CAST(FLOOR(n * 0.4e0 + 0.5e0) AS INTEGER)); att = MINVALUE(5, CAST(FLOOR(n * 0.5e0 + 0.5e0) AS INTEGER)); END
+  -- two or three with the flags at home or ours away: each case's own
+  IF (n = 2 AND fs IN (0, 2)) THEN BEGIN def = IIF(fs = 2 AND strat = 1, 0, 1); att = 2 - def; END
+  IF (n = 3 AND fs = 0) THEN BEGIN def = IIF(strat = 0, 2, 1); att = 3 - def; END
+  IF (n = 3 AND fs = 2) THEN BEGIN def = IIF(strat = 0, 1, 0); att = 3 - def; END
+  -- two or three with their flag away: the ones told are picked around the carrier (its place in the order)
+  IF (n <= 3 AND fs IN (1, 3)) THEN
+  BEGIN
+    ci = NULL;
+    IF (carrier IS NOT NULL) THEN
+      SELECT COUNT(*) FROM ents e WHERE ctf_playing(e.id, :tm) = 1
+         AND ((e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz) < (SELECT (c.x - :bx) * (c.x - :bx) + (c.y - :by_) * (c.y - :by_) + (c.z - :bz) * (c.z - :bz) FROM ents c WHERE c.id = :carrier)
+              OR ((e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz) = (SELECT (c.x - :bx) * (c.x - :bx) + (c.y - :by_) * (c.y - :by_) + (c.z - :bz) * (c.z - :bz) FROM ents c WHERE c.id = :carrier) AND e.id < :carrier))
+        INTO ci;
+    sa = IIF(ci IS NOT DISTINCT FROM 0, 1, 0);                 -- the nearest to the base that is not the carrier
+    sb = IIF(n = 3, IIF(ci IS NOT DISTINCT FROM 2, 1, 2), -1);   -- and of three, the other
+  END
+  FOR SELECT e.id, e.classname FROM ents e WHERE ctf_playing(e.id, :tm) = 1
+       ORDER BY (e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz), e.id
+        INTO m, cls DO
+  BEGIN
+    role = 0;
+    IF (n = 1) THEN role = 2;
+    ELSE IF (n <= 3 AND fs = 1) THEN role = IIF(i = sa OR i = sb, 1, 0);
+    ELSE IF (n <= 3 AND fs = 3) THEN role = IIF(i = sa, IIF(n = 2 OR carrier IS NULL, 2, 3), IIF(i = sb, 2, 0));
+    ELSE IF (fs IN (1, 3) AND m IS NOT DISTINCT FROM carrier) THEN role = 0;
+    ELSE IF (i < def) THEN role = IIF(fs = 3, IIF(carrier IS NULL, 2, 3), 1);
+    ELSE IF (i >= n - att) THEN role = IIF(fs = 1, IIF(carrier IS NULL, 2, 3), 2);
+    UPDATE ents e SET e.ctf_role = :role WHERE e.id = :m;
+    IF (m = pe AND role > 0 AND leader IS NOT NULL) THEN
+    BEGIN
+      IF (role = 1) THEN EXECUTE PROCEDURE bot_say(leader, 'cmd_defendbase', chat_name(m), NULL, NULL, NULL, NULL, NULL, m, 0);
+      ELSE IF (role = 2) THEN EXECUTE PROCEDURE bot_say(leader, 'cmd_getflag', chat_name(m), NULL, NULL, NULL, NULL, NULL, m, 0);
+      ELSE IF (carrier <> leader) THEN EXECUTE PROCEDURE bot_say(leader, 'cmd_accompany', chat_name(m), chat_name(carrier), NULL, NULL, NULL, NULL, m, 0);
+      ELSE EXECUTE PROCEDURE bot_say(leader, 'cmd_accompanyme', chat_name(m), NULL, NULL, NULL, NULL, NULL, m, 0);
+    END
+    i = i + 1;
+  END
+END^
+
+-- BotTeamAI's capture the flag: new orders three seconds after the team's size or the flags' state changed
+-- (the first at once), and every four minutes without a capture the strategy may turn, passive to aggressive
+-- or back, with a chance of 0.4 and new orders
+CREATE OR ALTER PROCEDURE ctf_team_ai (tm SMALLINT)
+AS
+DECLARE sig0 INTEGER; DECLARE ord DOUBLE PRECISION; DECLARE cap DOUBLE PRECISION; DECLARE sig INTEGER; DECLARE t DOUBLE PRECISION; DECLARE flip SMALLINT = 0;
+BEGIN
+  t = now_();
+  SELECT IIF(:tm = 1, g.ctf_sig1, g.ctf_sig2), IIF(:tm = 1, g.ctf_ord1, g.ctf_ord2), IIF(:tm = 1, g.ctf_cap1, g.ctf_cap2) FROM game g WHERE g.id = 1 INTO sig0, ord, cap;
+  sig = (SELECT COUNT(*) FROM ents e WHERE ctf_playing(e.id, :tm) = 1) * 4 + IIF(ctf_status(tm) <> 0, 2, 0) + IIF(ctf_status(3 - tm) <> 0, 1, 0);
+  IF (sig0 IS NOT NULL AND sig = sig0 AND ord IS NULL AND cap IS NOT NULL AND cap >= t - 240) THEN EXIT;   -- (nothing to think over)
+  IF (sig0 IS NULL) THEN ord = t - 4;
+  ELSE IF (sig <> sig0) THEN ord = t;
+  IF (cap IS NULL OR cap > t) THEN cap = t;
+  IF (cap < t - 240) THEN
+  BEGIN
+    cap = t;
+    IF (RAND() < 0.4e0) THEN BEGIN flip = 1; ord = t; END
+  END
+  UPDATE game g SET g.ctf_sig1 = IIF(:tm = 1, :sig, g.ctf_sig1), g.ctf_sig2 = IIF(:tm = 2, :sig, g.ctf_sig2),
+         g.ctf_cap1 = IIF(:tm = 1, :cap, g.ctf_cap1), g.ctf_cap2 = IIF(:tm = 2, :cap, g.ctf_cap2),
+         g.ctf_strat1 = IIF(:tm = 1 AND :flip = 1, 1 - g.ctf_strat1, g.ctf_strat1), g.ctf_strat2 = IIF(:tm = 2 AND :flip = 1, 1 - g.ctf_strat2, g.ctf_strat2),
+         g.ctf_ord1 = IIF(:tm = 1, IIF(:ord < :t - 3, NULL, :ord), g.ctf_ord1), g.ctf_ord2 = IIF(:tm = 2, IIF(:ord < :t - 3, NULL, :ord), g.ctf_ord2)
+   WHERE g.id = 1;
+  IF (ord < t - 3) THEN EXECUTE PROCEDURE ctf_orders(tm);
+END^
+
 CREATE OR ALTER PROCEDURE bot_ctf_goals (eid INTEGER)
 AS
 DECLARE tm SMALLINT; DECLARE getid INTEGER; DECLARE defid INTEGER; DECLARE own SMALLINT; DECLARE t DOUBLE PRECISION;
 DECLARE mine INTEGER; DECLARE theirs INTEGER; DECLARE wget INTEGER; DECLARE wdef INTEGER; DECLARE n INTEGER; DECLARE idx INTEGER; DECLARE ndef INTEGER;
 DECLARE st_mine SMALLINT; DECLARE st_theirs SMALLINT; DECLARE carrier INTEGER; DECLARE odef INTEGER; DECLARE accid INTEGER; DECLARE wacc INTEGER;
+DECLARE role SMALLINT; DECLARE hunt SMALLINT;
 BEGIN
   SELECT e.pteam, e.get_id, e.def_id, e.ctf_goal, e.acc_id FROM ents e WHERE e.id = :eid AND e.classname = 'bot' AND e.health > 0 INTO tm, getid, defid, own, accid;
   IF (tm IS NULL OR tm NOT IN (1, 2)) THEN EXIT;
+  EXECUTE PROCEDURE ctf_team_ai(tm);
+  SELECT e.ctf_role FROM ents e WHERE e.id = :eid INTO role;
   IF (own = 0 AND (getid IS NOT NULL OR defid IS NOT NULL OR accid IS NOT NULL)) THEN EXIT;   -- an order of the player's stands
   t = now_();
   mine = ctf_base(tm); theirs = ctf_base(3 - tm);
@@ -312,23 +420,31 @@ BEGIN
   ELSE IF (st_theirs = 2) THEN wget = ctf_dropped(3 - tm);
   ELSE
   BEGIN
-    SELECT COUNT(*) FROM ents b WHERE b.classname = 'bot' AND b.pteam = :tm INTO n;
-    SELECT COUNT(*) FROM ents b WHERE b.classname = 'bot' AND b.pteam = :tm AND b.id < :eid INTO idx;
-    ndef = IIF(n <= 1, 0, IIF(n <= 3, 1, CAST(FLOOR(n * 0.4e0) AS INTEGER)));
-    IF (idx < ndef) THEN
+    -- the team's order (ctf_orders): defend the base, get the flag, or go with our flag carrier. With our flag in
+    -- an enemy's hands a defender, and one sent for a flag we already have, is after who has ours
+    hunt = 0;
+    IF (role = 1) THEN
     BEGIN
-      IF (st_mine = 1) THEN
-      BEGIN
-        carrier = ctf_carrier(tm);
-        UPDATE ents e SET e.enemy_id = :carrier, e.search_time = :t + 10, e.st = 'run'
-         WHERE e.id = :eid AND :carrier IS NOT NULL AND (e.enemy_id IS NULL OR e.enemy_id <> :carrier)
-           AND NOT EXISTS (SELECT 1 FROM ents o WHERE o.id = e.enemy_id AND o.health > 0 AND o.deadflag = 0);
-      END
-      ELSE wdef = mine;
+      IF (st_mine = 1) THEN hunt = 1; ELSE wdef = mine;
     END
-    ELSE IF (st_theirs = 0) THEN wget = theirs;
-    -- (a teammate has their flag: with it, as the leader's "accompany the flag carrier" would have it)
-    ELSE IF (st_theirs = 1) THEN wacc = ctf_carrier(3 - tm);
+    ELSE IF (role = 2) THEN
+    BEGIN
+      IF (st_theirs = 0) THEN wget = theirs;
+      ELSE IF (st_mine = 1) THEN hunt = 1;
+      ELSE wacc = ctf_carrier(3 - tm);
+    END
+    ELSE IF (role = 3) THEN
+    BEGIN
+      wacc = ctf_carrier(3 - tm);
+      IF (wacc IS NULL AND st_theirs = 0) THEN wget = theirs;
+    END
+    IF (hunt = 1) THEN
+    BEGIN
+      carrier = ctf_carrier(tm);
+      UPDATE ents e SET e.enemy_id = :carrier, e.search_time = :t + 10, e.st = 'run'
+       WHERE e.id = :eid AND :carrier IS NOT NULL AND (e.enemy_id IS NULL OR e.enemy_id <> :carrier)
+         AND NOT EXISTS (SELECT 1 FROM ents o WHERE o.id = e.enemy_id AND o.health > 0 AND o.deadflag = 0);
+    END
   END
   odef = IIF(own = 1, defid, NULL);
   UPDATE ents e SET e.get_id = :wget, e.get_until = :t + 60, e.def_id = :wdef, e.def_until = :t + 600,

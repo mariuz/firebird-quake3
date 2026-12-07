@@ -1251,6 +1251,8 @@ DECLARE hp INTEGER; DECLARE av INTEGER; DECLARE w INTEGER; DECLARE wn INTEGER; D
 DECLARE x DOUBLE PRECISION; DECLARE y DOUBLE PRECISION; DECLARE z DOUBLE PRECISION;
 DECLARE ex DOUBLE PRECISION; DECLARE ey DOUBLE PRECISION; DECLARE ez DOUBLE PRECISION;
 BEGIN
+  -- (BotWantsToRetreat: always, carrying a flag)
+  IF (EXISTS (SELECT 1 FROM ents e WHERE e.id = :eid AND BIN_AND(e.effects, 393216) <> 0)) THEN RETURN 0;
   SELECT e.health, e.armor, e.weapons, e.weapon, COALESCE(e.quad_finished, 0), e.x, e.y, e.z FROM ents e WHERE e.id = :eid INTO hp, av, w, wn, qf, x, y, z;
   SELECT o.x, o.y, o.z FROM ents o WHERE o.id = :enemy INTO ex, ey, ez;
   IF (qf > now_() AND (wn <> 1 OR vlen(ex - x, ey - y, 0) < 80)) THEN RETURN 70;
@@ -1276,6 +1278,9 @@ CREATE OR ALTER FUNCTION bot_retreat_goal (eid INTEGER) RETURNS INTEGER
 AS
 DECLARE hp INTEGER; DECLARE w INTEGER; DECLARE x DOUBLE PRECISION; DECLARE y DOUBLE PRECISION; DECLARE z DOUBLE PRECISION; DECLARE g INTEGER;
 BEGIN
+  -- with a flag the retreat is the way home (BotCTFRetreatGoals: LTG_RUSHBASE), fought on the run
+  SELECT ctf_base(e.pteam) FROM ents e WHERE e.id = :eid AND BIN_AND(e.effects, 393216) <> 0 INTO g;
+  IF (g IS NOT NULL) THEN RETURN g;
   SELECT e.health, e.weapons, e.x, e.y, e.z FROM ents e WHERE e.id = :eid INTO hp, w, x, y, z;
   SELECT FIRST 1 g.id FROM ents g JOIN item_defs i ON i.cls = g.item
    WHERE g.classname = 'item' AND g.solid = 1 AND ABS(g.x - :x) < 1200 AND ABS(g.y - :y) < 1200 AND ABS(g.z - :z) < 150
@@ -2162,7 +2167,7 @@ BEGIN
     -- a keen one fights, and goes after the enemy out of sight only when it wants to chase (over 50)
     aggr = bot_aggression(eid, enemy);
     SELECT e.goal_id, COALESCE(e.rl, (SELECT g.bot_rl FROM game g WHERE g.id = 1)) FROM ents e WHERE e.id = :eid INTO goal, rlm;
-    IF (goal IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ents g WHERE g.id = :goal AND g.solid = 1)) THEN goal = NULL;
+    IF (goal IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ents g WHERE g.id = :goal AND (g.solid = 1 OR g.item STARTING WITH 'team_CTF_'))) THEN goal = NULL;
     IF (aggr >= 50) THEN goal = NULL;
     ELSE IF (goal IS NULL) THEN goal = bot_retreat_goal(eid);
     UPDATE ents e SET e.goal_id = :goal WHERE e.id = :eid;
@@ -3344,7 +3349,7 @@ BEGIN
          g.fraglimit = COALESCE(:fraglimit, 20), g.timelimit = COALESCE(:timelimit, 0), g.time_warnings = 0,
          g.warmup_end = COALESCE(:warmup, 0), g.warmup_said = IIF(COALESCE(:warmup, 0) > 0, 4, 0),
          g.has_water = IIF(EXISTS (SELECT 1 FROM brushes b WHERE BIN_AND(b.contents, 32) <> 0), 1, 0),
-         g.gametype = IIF(COALESCE(:gametype, 0) = 4, 4, IIF(COALESCE(:gametype, 0) >= 3, 3, IIF(:gametype = 1, 1, 0))), g.red_score = 0, g.blue_score = 0, g.team_lead = 0,
+         g.gametype = IIF(COALESCE(:gametype, 0) = 4, 4, IIF(COALESCE(:gametype, 0) >= 3, 3, IIF(:gametype = 1, 1, 0))), g.red_score = 0, g.blue_score = 0, g.team_lead = 0, g.ctf_strat1 = 0, g.ctf_strat2 = 0, g.ctf_sig1 = NULL, g.ctf_sig2 = NULL, g.ctf_ord1 = NULL, g.ctf_ord2 = NULL, g.ctf_cap1 = NULL, g.ctf_cap2 = NULL,
          g.ctf_carrier = NULL, g.ctf_drop_time = 0,
          g.red_leader = NULL, g.blue_leader = NULL WHERE g.id = 1;
   -- the sky: the first sky shader the map's faces use
