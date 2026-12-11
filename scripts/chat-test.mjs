@@ -76,7 +76,7 @@ const mine = (rows) => rows.filter((r) => mates.some((m) => m.ID === r.ID));
 const all = await say('everyone on me');
 let st = await state();
 for (let i = 0; i < 50; i++) await tic();
-const told = (await lines()).filter((l) => mates.some((m) => l.includes(m.BOT + ']:')));
+const told = (await lines()).filter((l) => mates.some((m) => l.includes(m.BOT + ']:') || l.includes(m.BOT + '] (')));
 assert(all.KIND.trim() === 'accompany' && all.HEARD === mates.length && mine(st).every((r) => r.ACC_ID === pe) && st.filter((r) => others.includes(r.ID)).every((r) => r.ACC_ID === null) && told.length >= 1,
   `"everyone on me": the ${mates.length} bots of our team accompany us, the other team does not; ${told[0]}`);
 
@@ -117,7 +117,7 @@ for (let i = 0; i < 900 && got < 0 && !gone; i++) {
   else if (b.G === null) gone = true;   // (another bot took it as ours came in sight of the place: "the … isn't there")
 }
 for (let i = 0; i < 5; i++) await tic();
-const said = (await lines()).filter((l) => l.includes(m0.BOT + ']:') && /rocket/i.test(l));
+const said = (await lines()).filter((l) => (l.includes(m0.BOT + ']:') || l.includes(m0.BOT + '] (')) && /rocket/i.test(l));
 const after = (await state()).find((r) => r.ID === m0.ID);
 assert(get[0].KIND.trim() === 'get' && get[0].ARG.trim() === 'weapon_rocketlauncher' && rl?.ITEM === 'weapon_rocketlauncher' && g0.CAMP_ID === null && (got >= 0 || gone) && after.GET_ID === null,
   `"${m0.BOT} fetch the rocket launcher": the camp is over, it goes for the rocket launcher and ${got >= 0 ? `has it after ${got} tics` : 'finds it gone'} (${said.join(' / ')})`);

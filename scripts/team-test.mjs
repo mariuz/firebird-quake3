@@ -116,7 +116,7 @@ const foe = blue[0], foe2 = blue[1];
   await far(mate.ID); await place(foe2.ID, 150);
   await db.exec(`EXECUTE PROCEDURE bot_fire(${foe.ID})`);
   const r2 = await rockets();
-  assert(r1 === r0 + 1 && r2 === 0, `a bot fires with an enemy in the way (${r1 - r0} rocket), not through a teammate (${r2}) (BotCheckAttack)`);
+  assert(r1 === r0 + 1 && r2 === 0, `a bot fires with an enemy in the way (${r1 - r0} rocket), not through a teammate (${r2}) (BotCheckAttack; the line: yaw ${dir[2]} from ${spot === spots[0] ? 'our spot' : 'a spawn'})`);
   await db.exec("DELETE FROM ents WHERE classname = 'rocket'");
   await place(mate.ID, 200);
   await db.exec("UPDATE ents SET respawn_time = 0, health = 1 WHERE classname = 'bot' AND deadflag = 1");
@@ -224,7 +224,7 @@ const foe = blue[0], foe2 = blue[1];
   }
   for (const r of await q('SELECT msg FROM messages')) heard.add(r.MSG);
   const d = (await q(`SELECT vlen(a.x - b.x, a.y - b.y, a.z - b.z) d FROM ents a, ents b WHERE a.id = ${b0.ID} AND b.id = ${me}`))[0].D;
-  const told = [...heard].filter((m) => m.startsWith(`[${b0.BOT}]: `));
+  const told = [...heard].filter((m) => m.startsWith(`[${b0.BOT}]: `) || m.startsWith(`[${b0.BOT}] (`));   // (with the place it is at, where the map names places)
   // (once, or again when the leader's next orders reset its arrival, as BotTeamOrders' do in Quake III)
   assert(arrived === 1 && d < 160 && told.length >= 1 && told.length <= 3, `${b0.BOT} comes to us (${d.toFixed(0)} away) and tells us: ${told.join(' / ')}`);
 
@@ -256,7 +256,10 @@ const foe = blue[0], foe2 = blue[1];
   const t1 = (await q('SELECT FIRST 1 msg FROM messages ORDER BY id DESC'))[0].MSG;
   await db.exec(`EXECUTE PROCEDURE bot_say(${red[0].ID}, 'iamteamleader', NULL, NULL, NULL, NULL, NULL, NULL, -1, 0)`);
   const t2 = (await q('SELECT FIRST 1 msg FROM messages ORDER BY id DESC'))[0].MSG;
-  assert(t1 === `(${b1.BOT}): I'm the team leader` && t2 === t1, `the team's chat: "${t1}"; red's is not heard on blue`);
+  // (G_Say: the line says where its speaker is, the nearest target_location in its sight)
+  const places = (await q('SELECT message m FROM locations')).map((l) => l.M.trim());
+  const at = /^\(\w+\) \((.+)\): /.exec(t1)?.[1];
+  assert((places.length ? places.includes(at) && t1 === `(${b1.BOT}) (${at}): I'm the team leader` : t1 === `(${b1.BOT}): I'm the team leader`) && t2 === t1, `the team's chat: "${t1}"; red's is not heard on blue`);
 
   // TossClientItems in team play: the gun falls, the powerups do not
   const last = (await q('SELECT MAX(id) m FROM ents'))[0].M;
