@@ -374,6 +374,9 @@ CREATE TABLE ents (
   n_excellent  SMALLINT DEFAULT 0 NOT NULL,
   n_impressive SMALLINT DEFAULT 0 NOT NULL,
   n_gauntlet   SMALLINT DEFAULT 0 NOT NULL,
+  n_capture SMALLINT DEFAULT 0 NOT NULL,
+  n_assist SMALLINT DEFAULT 0 NOT NULL,
+  n_defend SMALLINT DEFAULT 0 NOT NULL,
   -- accuracy (accuracy_shots, accuracy_hits): every shot but the gauntlet's, and the shots that hit someone
   acc_shots    INTEGER DEFAULT 0 NOT NULL,
   acc_hits     INTEGER DEFAULT 0 NOT NULL,
@@ -690,6 +693,9 @@ CREATE TABLE demo_frames (
   n_excellent SMALLINT,
   n_impressive SMALLINT,
   n_gauntlet SMALLINT,
+  n_capture SMALLINT,
+  n_assist SMALLINT,
+  n_defend SMALLINT,
   spectator SMALLINT,
   follow_name VARCHAR(32),
   mover_yaw DOUBLE PRECISION,
@@ -775,6 +781,9 @@ CREATE TABLE demo_ents (
   n_excellent SMALLINT,
   n_impressive SMALLINT,
   n_gauntlet SMALLINT,
+  n_capture SMALLINT,
+  n_assist SMALLINT,
+  n_defend SMALLINT,
   acc_shots INTEGER,
   acc_hits INTEGER,
   PRIMARY KEY (demo_id, n, id)
@@ -851,6 +860,9 @@ CREATE TABLE demo_last (
   n_excellent SMALLINT,
   n_impressive SMALLINT,
   n_gauntlet SMALLINT,
+  n_capture SMALLINT,
+  n_assist SMALLINT,
+  n_defend SMALLINT,
   acc_shots INTEGER,
   acc_hits INTEGER
 );

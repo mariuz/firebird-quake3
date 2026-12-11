@@ -378,7 +378,11 @@ sound, the lead state. Each tic:
    `EF_AWARD_CAP`, `EF_AWARD_ASSIST` and `EF_AWARD_DEFEND` these call `give_award` with kinds 4, 5 and 6, the
    same reward as an excellent: the medal over the head for two seconds (`frame_all`'s bits 524288, 1048576
    and 2097152, added for the frame and never stored), on the player's HUD for three, and the announcer's
-   "assist" or "defense" (a capture has the team's sound already). The team overlay is for every team
+   "assist" or "defense" (a capture has the team's sound already); each is counted on the entity
+   (`n_capture`, `n_assist`, `n_defend`: `PERS_CAPTURES` and its kin, in the tic's row and a demo's
+   snapshots as the other three counts are), so the medal is drawn as many times as it was earned. A bot's
+   line to its team, or to one of it, says where the bot is (`bot_say`: "(Sarge) (Red Base): ", a tell's
+   "[Sarge] (Red Base): ", `G_Say`'s `Team_GetLocationMsg`, by `team_location`). The team overlay is for every team
    game: `spawn_map_ents` keeps the map's `target_location`s as rows of `locations` (the name, the colour,
    the cluster), `team_location` is `Team_GetLocation` (the nearest of them in the PVS of the player's leaf)
    and `team_loc_cached` asks it once a second for each player (`team_locs`, `CheckTeamStatus`'s second;

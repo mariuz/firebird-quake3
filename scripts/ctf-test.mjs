@@ -179,6 +179,14 @@ assert((!botRow || botRow[14] === botColor) && (await frame()).filter((r) => r[0
   `a player's row in the frame carries its rail colour (${botRow ? botRow[14] : 'the bot is out of view'}), an item's none`);
 assert(capMedal.A === 4 && capMedal.T < 1 && (!botRow || (botRow[5] & 524288) !== 0) && defMedal.A === 6 && defSound && asMedal.A === 5 && asSound && botMedal.A === 4 && overHead.every((r) => r.M === 0),
   `the medals: a capture's (${capMedal.A}), a defence's (${defMedal.A}, "defense" said), an assist's (${asMedal.A}, "assist" said), the capturing bot's (${botMedal.A}); none kept in the entity's own effects`);
+// the counts beside the medals (PERS_CAPTURES, PERS_ASSIST_COUNT, PERS_DEFEND_COUNT), in the tic's row too
+{
+  const n = (await q(`SELECT id, n_capture c, n_assist a, n_defend d FROM ents WHERE id IN (${pe}, ${redBot.ID})`));
+  const mine = n.find((r) => r.ID === pe), its = n.find((r) => r.ID === redBot.ID);
+  const t1 = await tic(), row = { C: t1.N_CAPTURE, A: t1.N_ASSIST, D: t1.N_DEFEND };
+  assert(mine.C === 1 && mine.A === 1 && mine.D >= 1 && its.C === 1 && its.A === 0 && row.C === 1 && row.A === 1 && row.D === mine.D,
+    `the medals are counted: ours ${mine.C} capture, ${mine.A} assist, ${mine.D} defence, the bot's ${its.C} capture; the tic's row has ours`);
+}
 assert(defence === 2 && hurt.H < 1 && danger === 3 && assist === 3 && capBot === 5,
   `the bonuses: a frag at our flag is worth ${defence} (one for the defence), of one that just hurt our carrier ${danger} (two more), and a teammate's capture ${assist} to us (one for the flag we sent home, two for the carrier we fragged) and ${capBot} to it`);
 await db.exec(`UPDATE game SET red_score = ${1}, blue_score = 0`);
@@ -254,7 +262,8 @@ await hold();
   const m0 = (await q('SELECT COALESCE(MAX(id), 0) m FROM messages'))[0].M;
   await orders(1, [bots[0], pe, bots[1]], 0, false, null);
   const told = (await q(`SELECT msg FROM messages WHERE id > ${m0} ORDER BY id`)).map((r) => r.MSG.trim());
-  assert((await q(`SELECT ctf_role r FROM ents WHERE id = ${pe}`))[0].R === 1 && told.length === 1 && /Player (defend|guard) the base/.test(told[0]), `the player has its place in the order (the second nearest of three) and is told it: "${told[0]}"`);
+  assert((await q(`SELECT ctf_role r FROM ents WHERE id = ${pe}`))[0].R === 1 && told.length === 1 && /Player (defend|guard) the base/.test(told[0])
+    && /^\[\w+\] \([^)]+\): /.test(told[0]) && (await q('SELECT message m FROM locations')).some((l) => told[0].includes(`(${l.M.trim()})`)), `the player has its place in the order (the second nearest of three) and is told it: "${told[0]}"`);
 
   // a carrier always retreats: no keenness for a fight, and its retreat is the way home
   await db.exec(`UPDATE ents SET effects = BIN_OR(effects, 262144), health = 200, armor = 200 WHERE id = ${bots[0]}`);

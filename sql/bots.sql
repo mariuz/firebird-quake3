@@ -71,6 +71,7 @@ CREATE OR ALTER PROCEDURE bot_say (eid INTEGER, ctype VARCHAR(32), v0 VARCHAR(40
 AS
 DECLARE bname VARCHAR(16); DECLARE n INTEGER; DECLARE k INTEGER; DECLARE msg VARCHAR(2000); DECLARE pick VARCHAR(600);
 DECLARE p INTEGER; DECLARE q INTEGER; DECLARE rname VARCHAR(40); DECLARE guard INTEGER = 0; DECLARE heard SMALLINT = 1;
+DECLARE place VARCHAR(80);
 BEGIN
   SELECT e.bot FROM ents e WHERE e.id = :eid INTO bname;
   IF (bname IS NULL) THEN EXIT;
@@ -110,7 +111,12 @@ BEGIN
   END
   IF (heard = 1) THEN
   BEGIN
-    EXECUTE PROCEDURE say(SUBSTRING(TRIM(CASE WHEN to_ = -1 THEN '(' || bname || ')' WHEN to_ > 0 THEN '[' || bname || ']' ELSE bname END) || ': ' || TRIM(msg) FROM 1 FOR 200));
+    -- to its team, and to one of its team, the line says where the speaker is (G_Say's Team_GetLocationMsg:
+    -- the nearest target_location in sight of it, when the map names places)
+    IF (to_ <> 0 AND (SELECT g.gametype FROM game g) >= 3
+        AND (to_ = -1 OR EXISTS (SELECT 1 FROM ents a JOIN ents b ON b.id = :to_ WHERE a.id = :eid AND a.pteam = b.pteam))) THEN
+      SELECT ' (' || TRIM(o.message) || ')' FROM locations o WHERE o.id = team_location(:eid) INTO place;
+    EXECUTE PROCEDURE say(SUBSTRING(TRIM(CASE WHEN to_ = -1 THEN '(' || bname || ')' WHEN to_ > 0 THEN '[' || bname || ']' ELSE bname END) || COALESCE(place, '') || ': ' || TRIM(msg) FROM 1 FOR 200));
     EXECUTE PROCEDURE snd_local('sound/player/talk.wav');
   END
   IF (chatted = 1) THEN UPDATE ents e SET e.last_chat = now_() WHERE e.id = :eid;
@@ -2582,7 +2588,7 @@ BEGIN
     UPDATE game g SET g.warmup_end = :t + 4, g.warmup_said = 4, g.time_warnings = 0 WHERE g.id = 1;
     UPDATE player p SET p.frags = 0, p.deaths = 0, p.lead_state = 1 WHERE p.id = 1;
     UPDATE ents e SET e.frags = 0, e.deaths = 0 WHERE e.classname = 'bot';
-    UPDATE ents e SET e.acc_shots = 0, e.acc_hits = 0, e.n_excellent = 0, e.n_impressive = 0, e.n_gauntlet = 0 WHERE e.classname IN ('player', 'bot');
+    UPDATE ents e SET e.acc_shots = 0, e.acc_hits = 0, e.n_excellent = 0, e.n_impressive = 0, e.n_gauntlet = 0, e.n_capture = 0, e.n_assist = 0, e.n_defend = 0 WHERE e.classname IN ('player', 'bot');
     EXECUTE PROCEDURE snd_local('sound/feedback/prepare.wav');
     EXECUTE PROCEDURE cprint((SELECT LIST(TRIM(IIF(d.eid = player_ent(), (SELECT COALESCE(p.name, 'You') FROM player p WHERE p.id = 1), (SELECT e.bot FROM ents e WHERE e.id = d.eid))), ' vs ') FROM duel_ranked d));
   END
@@ -3261,7 +3267,7 @@ RETURNS (
   leaf INTEGER, cluster INTEGER, match_over SMALLINT, winner VARCHAR(32), land_time DOUBLE PRECISION, onground SMALLINT, move_speed DOUBLE PRECISION, weapon_sound SMALLINT, lead INTEGER, ducked SMALLINT,
   fraglimit INTEGER, timelimit INTEGER, over_time DOUBLE PRECISION, next_map VARCHAR(64),
   dmg_z DOUBLE PRECISION, dmg_world SMALLINT, land_change DOUBLE PRECISION, vx DOUBLE PRECISION, vy DOUBLE PRECISION,
-  warmup_end DOUBLE PRECISION, award SMALLINT, award_time DOUBLE PRECISION, n_excellent SMALLINT, n_impressive SMALLINT, n_gauntlet SMALLINT,
+  warmup_end DOUBLE PRECISION, award SMALLINT, award_time DOUBLE PRECISION, n_excellent SMALLINT, n_impressive SMALLINT, n_gauntlet SMALLINT, n_capture SMALLINT, n_assist SMALLINT, n_defend SMALLINT,
   spectator SMALLINT, follow_name VARCHAR(32), mover_yaw DOUBLE PRECISION,
   gametype SMALLINT, red_score INTEGER, blue_score INTEGER, team SMALLINT, acc_shots INTEGER, acc_hits INTEGER)
 AS
@@ -3298,19 +3304,19 @@ BEGIN
          MAXVALUE(0, p.enviro_finished - g.time_), MAXVALUE(0, p.flight_finished - g.time_), p.holdable,
          e.leaf, e.cluster, g.match_over, g.winner, p.land_time, IIF(p.follow_id IS NULL, p.onground, IIF(BIN_AND(e.flags, 512) <> 0, 1, 0)), p.move_speed, p.weapon_sound,
          (SELECT COALESCE(MAX(b.frags), 0) FROM ents b WHERE b.classname = 'bot' AND b.queued = 0), p.ducked, g.fraglimit, g.timelimit, g.over_time, g.next_map,
-         p.dmg_z, p.dmg_world, p.land_change, e.vx, e.vy, g.warmup_end, e.award, e.award_time, e.n_excellent, e.n_impressive, e.n_gauntlet, p.spectator, IIF(p.follow_id IS NULL, NULL, e.bot),
+         p.dmg_z, p.dmg_world, p.land_change, e.vx, e.vy, g.warmup_end, e.award, e.award_time, e.n_excellent, e.n_impressive, e.n_gauntlet, e.n_capture, e.n_assist, e.n_defend, p.spectator, IIF(p.follow_id IS NULL, NULL, e.bot),
          p.mover_yaw / :tics, g.gametype, g.red_score, g.blue_score, (SELECT o.pteam FROM ents o WHERE o.id = p.ent_id), e.acc_shots, e.acc_hits
     FROM game g CROSS JOIN player p JOIN ents e ON e.id = COALESCE(p.follow_id, p.ent_id)   -- following: the one followed
    WHERE g.id = 1 AND p.id = 1
     INTO tic, time_, health, max_health, armor, bullets, shells, grenades, rockets, lightning, slugs, cells, bfg,
          weapons, weapon, pending_weapon, weaponstate, weapon_time, attack_start, attack_finished,
          px, py, pz, yaw, pitch, view_z, punch, msg, cprint, dmg_take, dmg_save, dmg_time, dmg_x, dmg_y, bonus_time, dead, exit_kind, frags, deaths, waterlevel, watertype, map_name, level_msg,
-         quad, haste, invis, regen, enviro, flight, holdable, leaf, cluster, match_over, winner, land_time, onground, move_speed, weapon_sound, lead, ducked, fraglimit, timelimit, over_time, next_map, dmg_z, dmg_world, land_change, vx, vy, warmup_end, award, award_time, n_excellent, n_impressive, n_gauntlet, spectator, follow_name, mover_yaw, gametype, red_score, blue_score, team, acc_shots, acc_hits;
+         quad, haste, invis, regen, enviro, flight, holdable, leaf, cluster, match_over, winner, land_time, onground, move_speed, weapon_sound, lead, ducked, fraglimit, timelimit, over_time, next_map, dmg_z, dmg_world, land_change, vx, vy, warmup_end, award, award_time, n_excellent, n_impressive, n_gauntlet, n_capture, n_assist, n_defend, spectator, follow_name, mover_yaw, gametype, red_score, blue_score, team, acc_shots, acc_hits;
   -- recording a demo: this snapshot (demo.sql)
   IF (EXISTS (SELECT 1 FROM game g WHERE g.id = 1 AND g.demo_rec IS NOT NULL)) THEN
   BEGIN
-    INSERT INTO demo_frames (demo_id, n, tic, time_, health, max_health, armor, bullets, shells, grenades, rockets, lightning, slugs, cells, bfg, weapons, weapon, pending_weapon, weaponstate, weapon_time, attack_start, attack_finished, px, py, pz, yaw, pitch, view_z, punch, msg, cprint, dmg_take, dmg_save, dmg_time, dmg_x, dmg_y, bonus_time, dead, exit_kind, frags, deaths, waterlevel, watertype, map_name, level_msg, quad, haste, invis, regen, enviro, flight, holdable, leaf, cluster, match_over, winner, land_time, onground, move_speed, weapon_sound, lead, ducked, fraglimit, timelimit, over_time, next_map, dmg_z, dmg_world, land_change, vx, vy, warmup_end, award, award_time, n_excellent, n_impressive, n_gauntlet, spectator, follow_name, mover_yaw, gametype, red_score, blue_score, team, acc_shots, acc_hits, follow_id, view_ofs)
-      SELECT g.demo_rec, g.demo_n, :tic, :time_, :health, :max_health, :armor, :bullets, :shells, :grenades, :rockets, :lightning, :slugs, :cells, :bfg, :weapons, :weapon, :pending_weapon, :weaponstate, :weapon_time, :attack_start, :attack_finished, :px, :py, :pz, :yaw, :pitch, :view_z, :punch, :msg, :cprint, :dmg_take, :dmg_save, :dmg_time, :dmg_x, :dmg_y, :bonus_time, :dead, :exit_kind, :frags, :deaths, :waterlevel, :watertype, :map_name, :level_msg, :quad, :haste, :invis, :regen, :enviro, :flight, :holdable, :leaf, :cluster, :match_over, :winner, :land_time, :onground, :move_speed, :weapon_sound, :lead, :ducked, :fraglimit, :timelimit, :over_time, :next_map, :dmg_z, :dmg_world, :land_change, :vx, :vy, :warmup_end, :award, :award_time, :n_excellent, :n_impressive, :n_gauntlet, :spectator, :follow_name, :mover_yaw, :gametype, :red_score, :blue_score, :team, :acc_shots, :acc_hits, p.follow_id, IIF(p.follow_id IS NULL, p.view_ofs - p.stepz, NULL)
+    INSERT INTO demo_frames (demo_id, n, tic, time_, health, max_health, armor, bullets, shells, grenades, rockets, lightning, slugs, cells, bfg, weapons, weapon, pending_weapon, weaponstate, weapon_time, attack_start, attack_finished, px, py, pz, yaw, pitch, view_z, punch, msg, cprint, dmg_take, dmg_save, dmg_time, dmg_x, dmg_y, bonus_time, dead, exit_kind, frags, deaths, waterlevel, watertype, map_name, level_msg, quad, haste, invis, regen, enviro, flight, holdable, leaf, cluster, match_over, winner, land_time, onground, move_speed, weapon_sound, lead, ducked, fraglimit, timelimit, over_time, next_map, dmg_z, dmg_world, land_change, vx, vy, warmup_end, award, award_time, n_excellent, n_impressive, n_gauntlet, n_capture, n_assist, n_defend, spectator, follow_name, mover_yaw, gametype, red_score, blue_score, team, acc_shots, acc_hits, follow_id, view_ofs)
+      SELECT g.demo_rec, g.demo_n, :tic, :time_, :health, :max_health, :armor, :bullets, :shells, :grenades, :rockets, :lightning, :slugs, :cells, :bfg, :weapons, :weapon, :pending_weapon, :weaponstate, :weapon_time, :attack_start, :attack_finished, :px, :py, :pz, :yaw, :pitch, :view_z, :punch, :msg, :cprint, :dmg_take, :dmg_save, :dmg_time, :dmg_x, :dmg_y, :bonus_time, :dead, :exit_kind, :frags, :deaths, :waterlevel, :watertype, :map_name, :level_msg, :quad, :haste, :invis, :regen, :enviro, :flight, :holdable, :leaf, :cluster, :match_over, :winner, :land_time, :onground, :move_speed, :weapon_sound, :lead, :ducked, :fraglimit, :timelimit, :over_time, :next_map, :dmg_z, :dmg_world, :land_change, :vx, :vy, :warmup_end, :award, :award_time, :n_excellent, :n_impressive, :n_gauntlet, :n_capture, :n_assist, :n_defend, :spectator, :follow_name, :mover_yaw, :gametype, :red_score, :blue_score, :team, :acc_shots, :acc_hits, p.follow_id, IIF(p.follow_id IS NULL, p.view_ofs - p.stepz, NULL)
         FROM game g CROSS JOIN player p WHERE g.id = 1 AND p.id = 1;
     EXECUTE PROCEDURE demo_snap;
   END

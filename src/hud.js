@@ -152,7 +152,6 @@ export class Hud {
     }
     if (hud.HOLDABLE) r.drawPic(this.pic(hud.HOLDABLE === 1 ? 'icons/teleporter' : 'icons/medkit'), w - Math.round(44 * k), py, Math.round(36 * k), Math.round(36 * k));
     // the reward (CG_DrawReward): the medal as many times as it has been earned (up to nine), for three seconds
-    // (capture the flag's capture, assist and defence are shown once each: their counts are not kept)
     const AWARDS = [null, 'excellent', 'impressive', 'gauntlet', 'capture', 'assist', 'defend'];
     if (hud.AWARD > 0 && AWARDS[hud.AWARD] && time - hud.AWARD_TIME >= 0 && time - hud.AWARD_TIME < 3) {
       const kind = AWARDS[hud.AWARD], count = hud[`N_${kind.toUpperCase()}`] ?? 1, size = Math.round(44 * k), step = Math.round(48 * k);

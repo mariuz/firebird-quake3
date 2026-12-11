@@ -130,7 +130,10 @@ CREATE OR ALTER PROCEDURE give_award (eid INTEGER, kind SMALLINT)
 AS
 BEGIN
   UPDATE ents e SET e.award = :kind, e.award_time = now_(), e.n_excellent = e.n_excellent + IIF(:kind = 1, 1, 0),
-         e.n_impressive = e.n_impressive + IIF(:kind = 2, 1, 0), e.n_gauntlet = e.n_gauntlet + IIF(:kind = 3, 1, 0) WHERE e.id = :eid;
+         e.n_impressive = e.n_impressive + IIF(:kind = 2, 1, 0), e.n_gauntlet = e.n_gauntlet + IIF(:kind = 3, 1, 0),
+         -- (PERS_CAPTURES, PERS_ASSIST_COUNT, PERS_DEFEND_COUNT: the number beside the medal)
+         e.n_capture = e.n_capture + IIF(:kind = 4, 1, 0), e.n_assist = e.n_assist + IIF(:kind = 5, 1, 0), e.n_defend = e.n_defend + IIF(:kind = 6, 1, 0)
+   WHERE e.id = :eid;
   -- (capture the flag's: 4 a capture, which has the team's capture sound already, 5 an assist, 6 a defence)
   IF (eid = player_ent() AND kind <> 4) THEN
     EXECUTE PROCEDURE snd_local(TRIM(CASE kind WHEN 1 THEN 'sound/feedback/excellent.wav' WHEN 2 THEN 'sound/feedback/impressive.wav' WHEN 5 THEN 'sound/feedback/assist.wav'
