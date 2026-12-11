@@ -916,6 +916,10 @@ $('loadgame').addEventListener('change', async (e) => {
 const chatEl = $('chat');
 let chatTeam = false;   // the line being typed is for the team (messagemode2)
 chatEl.addEventListener('pointerdown', () => { chatTeam = false; chatEl.placeholder = 'follow me…'; });
+// (typing: the balloon over our head, EF_TALK; sql/chat.sql player_talk)
+const playerTalk = (on) => { if (db && running && !demoPlaying) db.exec(`EXECUTE PROCEDURE player_talk(${on ? 1 : 0})`).catch((err) => console.error(err)); };
+chatEl.addEventListener('focus', () => playerTalk(true));
+chatEl.addEventListener('blur', () => playerTalk(false));
 chatEl.addEventListener('keydown', async (e) => {
   if (e.key === 'Escape') { chatEl.value = ''; chatEl.blur(); return; }
   if (e.key !== 'Enter') return;

@@ -65,9 +65,11 @@ END^
 -- nothing when the bot's file has no line of the type, as botlib does. `to_` is who hears it (BotEnterChat):
 -- 0 everyone ("Name: …"), -1 the team ("(Name): …", CHAT_TEAM), an entity that one alone ("[Name]: …",
 -- CHAT_TELL); the player sees it when it is one of them. `chatted` 1: a BotChat_* line, which counts for
--- the 25 seconds between them (the team's orders and answers do not)
+-- the 25 seconds between them (the team's orders and answers do not). `hold` 1: the line is typed first
+-- (BotChatTime's two seconds, standing with the balloon up: bot_think's stand) and said by bot_talk_done; 2: by a
+-- dead bot, said two seconds on without the standing
 CREATE OR ALTER PROCEDURE bot_say (eid INTEGER, ctype VARCHAR(32), v0 VARCHAR(40), v1 VARCHAR(40), v2 VARCHAR(40), v3 VARCHAR(40), v4 VARCHAR(64), v5 VARCHAR(40),
-                                   to_ INTEGER DEFAULT 0, chatted SMALLINT DEFAULT 1)
+                                   to_ INTEGER DEFAULT 0, chatted SMALLINT DEFAULT 1, hold SMALLINT DEFAULT 0)
 AS
 DECLARE bname VARCHAR(16); DECLARE n INTEGER; DECLARE k INTEGER; DECLARE msg VARCHAR(2000); DECLARE pick VARCHAR(600);
 DECLARE p INTEGER; DECLARE q INTEGER; DECLARE rname VARCHAR(40); DECLARE guard INTEGER = 0; DECLARE heard SMALLINT = 1;
@@ -109,6 +111,9 @@ BEGIN
     msg = SUBSTRING(msg FROM 1 FOR p - 1) || SUBSTRING(msg FROM p + 2);
     p = POSITION('^', msg);
   END
+  IF (hold > 0) THEN
+    UPDATE ents e SET e.talk_until = now_() + 2, e.talk_find = now_() + 1, e.talk_line = NULL,
+           e.effects = IIF(:hold = 1, BIN_OR(e.effects, 4194304), e.effects) WHERE e.id = :eid;
   IF (heard = 1) THEN
   BEGIN
     -- to its team, and to one of its team, the line says where the speaker is (G_Say's Team_GetLocationMsg:
@@ -116,10 +121,49 @@ BEGIN
     IF (to_ <> 0 AND (SELECT g.gametype FROM game g) >= 3
         AND (to_ = -1 OR EXISTS (SELECT 1 FROM ents a JOIN ents b ON b.id = :to_ WHERE a.id = :eid AND a.pteam = b.pteam))) THEN
       SELECT ' (' || TRIM(o.message) || ')' FROM locations o WHERE o.id = team_location(:eid) INTO place;
-    EXECUTE PROCEDURE say(SUBSTRING(TRIM(CASE WHEN to_ = -1 THEN '(' || bname || ')' WHEN to_ > 0 THEN '[' || bname || ']' ELSE bname END) || COALESCE(place, '') || ': ' || TRIM(msg) FROM 1 FOR 200));
-    EXECUTE PROCEDURE snd_local('sound/player/talk.wav');
+    msg = SUBSTRING(TRIM(CASE WHEN to_ = -1 THEN '(' || bname || ')' WHEN to_ > 0 THEN '[' || bname || ']' ELSE bname END) || COALESCE(place, '') || ': ' || TRIM(msg) FROM 1 FOR 200);
+    IF (hold > 0) THEN UPDATE ents e SET e.talk_line = :msg WHERE e.id = :eid;
+    ELSE
+    BEGIN
+      EXECUTE PROCEDURE say(msg);
+      EXECUTE PROCEDURE snd_local('sound/player/talk.wav');
+    END
   END
   IF (chatted = 1) THEN UPDATE ents e SET e.last_chat = now_() WHERE e.id = :eid;
+END^
+
+-- the typing is over: the line is said (trap_BotEnterChat when the stand's time is out), or with `speak` 0 lost
+-- (the bot found an enemy, or died over it), and the balloon comes down
+CREATE OR ALTER PROCEDURE bot_talk_done (eid INTEGER, speak SMALLINT)
+AS
+DECLARE line VARCHAR(200);
+BEGIN
+  SELECT e.talk_line FROM ents e WHERE e.id = :eid AND e.talk_until IS NOT NULL INTO line;
+  IF (speak = 1 AND line IS NOT NULL) THEN
+  BEGIN
+    EXECUTE PROCEDURE say(line);
+    EXECUTE PROCEDURE snd_local('sound/player/talk.wav');
+  END
+  UPDATE ents e SET e.talk_until = NULL, e.talk_find = NULL, e.talk_line = NULL, e.effects = BIN_AND(e.effects, BIN_NOT(4194304))
+   WHERE e.id = :eid AND (e.talk_until IS NOT NULL OR BIN_AND(e.effects, 4194304) <> 0);
+END^
+
+-- BotValidChatPosition, and with `enemies` 1 BotVisibleEnemies too: a bot starts no line with a powerup running,
+-- off the ground or in the water, nor with an enemy in sight
+CREATE OR ALTER FUNCTION bot_chat_ok (eid INTEGER, enemies SMALLINT) RETURNS SMALLINT
+AS
+DECLARE o INTEGER; DECLARE t DOUBLE PRECISION;
+BEGIN
+  t = now_();
+  IF (NOT EXISTS (SELECT 1 FROM ents e WHERE e.id = :eid AND BIN_AND(e.flags, 512) <> 0 AND e.waterlevel < 2
+                     AND COALESCE(e.quad_finished, 0) <= :t AND COALESCE(e.haste_finished, 0) <= :t AND COALESCE(e.invis_finished, 0) <= :t
+                     AND COALESCE(e.regen_finished, 0) <= :t AND COALESCE(e.enviro_finished, 0) <= :t)) THEN RETURN 0;
+  IF (enemies = 1) THEN
+    FOR SELECT o.id FROM ents o JOIN ents e ON e.id = :eid
+         WHERE o.id <> :eid AND o.classname IN ('player', 'bot') AND o.health > 0 AND o.deadflag = 0 AND BIN_AND(o.flags, 64) = 0
+           AND NOT (e.pteam > 0 AND o.pteam = e.pteam) INTO o
+    DO IF (visible(eid, o) = 1) THEN RETURN 0;
+  RETURN 1;
 END^
 
 -- the BotChat_* functions of ai_chat.c: when a bot says what, with which variables, how likely by its
@@ -130,10 +174,16 @@ AS
 DECLARE t DOUBLE PRECISION; DECLARE lc DOUBLE PRECISION; DECLARE ctype VARCHAR(32); DECLARE me VARCHAR(32); DECLARE mine INTEGER;
 DECLARE v0 VARCHAR(40); DECLARE v1 VARCHAR(40); DECLARE v3 VARCHAR(40); DECLARE v4 VARCHAR(64); DECLARE v5 VARCHAR(40);
 DECLARE pf INTEGER; DECLARE top INTEGER; DECLARE low INTEGER; DECLARE first_ VARCHAR(32); DECLARE last_ VARCHAR(32); DECLARE to_ INTEGER = 0;
+DECLARE hold SMALLINT = 0; DECLARE tku DOUBLE PRECISION;
 BEGIN
   t = now_();
-  SELECT e.last_chat, e.frags FROM ents e WHERE e.id = :eid AND e.classname = 'bot' INTO lc, mine;
+  SELECT e.last_chat, e.frags, e.talk_until FROM ents e WHERE e.id = :eid AND e.classname = 'bot' INTO lc, mine, tku;
   IF (lc IS NULL) THEN EXIT;
+  -- (one line at a time: a bot typing starts no other; the level's end and its leaving are said at once)
+  IF (tku IS NOT NULL AND ev NOT IN ('level_end', 'game_exit')) THEN EXIT;
+  -- the lines typed first, the bot standing with the balloon up (AIEnter_Stand after BotChat_*); the dead's line
+  -- comes two seconds on (AIEnter_Respawn)
+  hold = IIF(ev IN ('level_start', 'game_enter', 'kill', 'hit_nodeath', 'hit_nokill', 'random'), 1, IIF(ev = 'death', 2, 0));
   me = chat_name(eid);
   SELECT g.level_msg FROM game g WHERE g.id = 1 INTO v4;
   IF (ev = 'level_start') THEN
@@ -199,7 +249,7 @@ BEGIN
     END
     ELSE IF (ev = 'hit_nodeath') THEN
     BEGIN
-      IF (RAND() > chat_char(eid, 'hitnodeath')) THEN EXIT;
+      IF (RAND() > chat_char(eid, 'hitnodeath') * 0.5e0) THEN EXIT;
       ctype = 'hit_nodeath'; v0 = chat_name(other); v1 = chat_weapon(mod_);
     END
     ELSE IF (ev = 'hit_nokill') THEN
@@ -216,7 +266,9 @@ BEGIN
     END
     ELSE EXIT;
   END
-  EXECUTE PROCEDURE bot_say(eid, ctype, v0, v1, NULL, v3, v4, v5, to_);
+  -- (BotValidChatPosition, and but for the line on entering BotVisibleEnemies: no line begun with an enemy in sight)
+  IF (hold = 1 AND ev <> 'level_start' AND bot_chat_ok(eid, IIF(ev = 'game_enter', 0, 1)) = 0) THEN EXIT;
+  EXECUTE PROCEDURE bot_say(eid, ctype, v0, v1, NULL, v3, v4, v5, to_, 1, hold);
 END^
 
 
@@ -858,9 +910,10 @@ AS
 DECLARE c INTEGER; DECLARE d DOUBLE PRECISION; DECLARE best INTEGER; DECLARE bestd DOUBLE PRECISION = 1e9; DECLARE inv DOUBLE PRECISION; DECLARE paf DOUBLE PRECISION;
 DECLARE skill SMALLINT; DECLARE alert DOUBLE PRECISION; DECLARE fov DOUBLE PRECISION; DECLARE cosang DOUBLE PRECISION; DECLARE al DOUBLE PRECISION;
 DECLARE shooting SMALLINT; DECLARE facing DOUBLE PRECISION; DECLARE cur SMALLINT; DECLARE hd SMALLINT;
-DECLARE tt DOUBLE PRECISION; DECLARE tx DOUBLE PRECISION; DECLARE ty DOUBLE PRECISION; DECLARE tz DOUBLE PRECISION;
+DECLARE tt DOUBLE PRECISION; DECLARE tx DOUBLE PRECISION; DECLARE ty DOUBLE PRECISION; DECLARE tz DOUBLE PRECISION; DECLARE easy DOUBLE PRECISION;
 BEGIN
   SELECT p.invis_finished, p.attack_finished FROM player p WHERE p.id = 1 INTO inv, paf;
+  easy = bot_cv(eid, 'easy_fragger', 1);
   -- "check if the health decreased" since it last looked, and remember it (bs->lasthealth)
   SELECT IIF(COALESCE(e.last_health, e.health) > e.health, 1, 0) FROM ents e WHERE e.id = :eid INTO hd;
   UPDATE ents e SET e.last_health = e.health WHERE e.id = :eid;
@@ -881,6 +934,8 @@ BEGIN
         FROM ents o CROSS JOIN ents e
        WHERE e.id = :eid AND o.id <> :eid AND o.classname IN ('player', 'bot') AND o.health > 0 AND o.deadflag = 0 AND BIN_AND(o.flags, 64) = 0
          AND NOT (e.pteam > 0 AND o.pteam = e.pteam)
+         -- (BotFindEnemy: "if not an easy fragger don't shoot at chatting players": the balloon is up)
+         AND NOT (:easy < 0.5e0 AND BIN_AND(o.effects, 4194304) <> 0)
          -- (BotFindEnemy: "if the enemy is invisible and not shooting")
          AND NOT (IIF(o.classname = 'player', :inv, o.invis_finished) > now_() AND IIF(o.classname = 'player', :paf, o.attack_finished) <= now_())
          AND ABS(o.x - e.x) < :alert AND ABS(o.y - e.y) < :alert AND ABS(o.z - e.z) < :alert
@@ -1497,6 +1552,7 @@ BEGIN
   -- (the learned fight moves: the fight's end for the dead, 50 for the frag to a bot that made it)
   EXECUTE PROCEDURE bot_rl_end(eid);
   UPDATE ents e SET e.rl_given = e.rl_given + 50 WHERE e.id = :attacker AND e.classname = 'bot' AND e.id <> :eid;
+  EXECUTE PROCEDURE bot_talk_done(eid, 0);   -- (a line it was typing dies with it)
   EXECUTE PROCEDURE bot_chat_event(eid, 'death', attacker, mod_);   -- BotChat_Death
   UPDATE ents e SET e.solid = 0 WHERE e.id = :eid;
   EXECUTE PROCEDURE toss_client_items(eid);   -- the gun and the powerups fall (TossClientItems)
@@ -1521,6 +1577,7 @@ AS
 DECLARE x DOUBLE PRECISION; DECLARE y DOUBLE PRECISION; DECLARE z DOUBLE PRECISION; DECLARE yaw DOUBLE PRECISION; DECLARE t DOUBLE PRECISION;
 BEGIN
   t = now_();
+  EXECUTE PROCEDURE bot_talk_done(eid, 1);   -- (what it had to say of its death, were it not said yet)
   EXECUTE PROCEDURE body_release(eid);
   EXECUTE PROCEDURE select_spawn(eid) RETURNING_VALUES x, y, z, yaw;
   UPDATE ents e SET e.x = :x, e.y = :y, e.z = :z + 9, e.yaw = COALESCE(:yaw, 0), e.ideal_yaw = COALESCE(:yaw, 0), e.pitch = 0, e.vx = 0, e.vy = 0, e.vz = 0,
@@ -2081,17 +2138,18 @@ DECLARE jx DOUBLE PRECISION; DECLARE jy DOUBLE PRECISION; DECLARE jt DOUBLE PREC
 DECLARE wjump SMALLINT = 0; DECLARE crouch SMALLINT = 0; DECLARE ct_ DOUBLE PRECISION; DECLARE mz DOUBLE PRECISION;
 DECLARE tf DOUBLE PRECISION; DECLARE tx DOUBLE PRECISION; DECLARE ty DOUBLE PRECISION; DECLARE tz DOUBLE PRECISION;
 DECLARE tnx DOUBLE PRECISION; DECLARE tny DOUBLE PRECISION; DECLARE tnz DOUBLE PRECISION; DECLARE tsf INTEGER; DECLARE tct INTEGER;
-DECLARE tals SMALLINT; DECLARE tsts SMALLINT; DECLARE thit INTEGER; DECLARE stepsnd VARCHAR(64);
+DECLARE tals SMALLINT; DECLARE tsts SMALLINT; DECLARE thit INTEGER; DECLARE stepsnd VARCHAR(64); DECLARE tku DOUBLE PRECISION; DECLARE tkf DOUBLE PRECISION;
 BEGIN
   t = now_();
   nt = t + 0.1e0;
   SELECT e.st, e.enemy_id, e.flags, e.goal_id, e.respawn_time, e.search_time, e.attack_finished, e.lefty, e.legs_anim, e.x, e.y, e.z, e.yaw, e.teleport_time, e.health, COALESCE(b.skill, 2),
-         e.health_tick, e.haste_finished, e.regen_finished
-    FROM ents e LEFT JOIN bot_defs b ON b.name = e.bot WHERE e.id = :eid INTO st, enemy, flags, goal, rt, srch, af, lefty, legs, x, y, z, yaw, tt, hp, skill, htick, haste, regen;
+         e.health_tick, e.haste_finished, e.regen_finished, e.talk_until, e.talk_find
+    FROM ents e LEFT JOIN bot_defs b ON b.name = e.bot WHERE e.id = :eid INTO st, enemy, flags, goal, rt, srch, af, lefty, legs, x, y, z, yaw, tt, hp, skill, htick, haste, regen, tku, tkf;
   IF (st IS NULL) THEN EXIT;
   IF (st = 'queue') THEN BEGIN UPDATE ents e SET e.nextthink = :t + 0.5e0 WHERE e.id = :eid; EXIT; END   -- a tournament's spectator
   SELECT g.match_over, IIF(g.warmup_end > :t, 1, 0), g.gametype FROM game g WHERE g.id = 1 INTO match_done, waiting, gt;
   IF (match_done = 1) THEN BEGIN UPDATE ents e SET e.nextthink = :t + 0.5e0, e.vx = 0, e.vy = 0 WHERE e.id = :eid; EXIT; END
+  IF (tku < t AND (waiting = 1 OR st = 'dead')) THEN EXECUTE PROCEDURE bot_talk_done(eid, 1);   -- a line typed through the countdown, or the dead's
   IF (waiting = 1) THEN BEGIN UPDATE ents e SET e.nextthink = :t + 0.1e0 WHERE e.id = :eid; EXIT; END   -- the countdown
   IF (st = 'dead') THEN
   BEGIN
@@ -2116,6 +2174,25 @@ BEGIN
     END
     ELSE UPDATE ents e SET e.health = IIF(e.health > e.max_health AND :regen <= :t, e.health - 1, e.health), e.health_tick = :t + 1 WHERE e.id = :eid;
     UPDATE ents e SET e.armor = e.armor - 1 WHERE e.id = :eid AND e.armor > e.max_health;
+  END
+
+  -- AINode_Stand: typing a line, the bot stands with the balloon up; once a second it looks for an enemy, and
+  -- with one found the line is lost to the fight; the two seconds over, the line is said and the bot goes on
+  IF (tku IS NOT NULL) THEN
+  BEGIN
+    IF (tkf < t) THEN
+    BEGIN
+      w = bot_find_target(eid);
+      IF (w IS NOT NULL) THEN BEGIN EXECUTE PROCEDURE bot_talk_done(eid, 0); tku = NULL; END
+      ELSE UPDATE ents e SET e.talk_find = :t + 1 WHERE e.id = :eid;
+    END
+    IF (tku < t) THEN BEGIN EXECUTE PROCEDURE bot_talk_done(eid, 1); tku = NULL; END
+    IF (tku IS NOT NULL) THEN
+    BEGIN
+      UPDATE ents e SET e.nextthink = :nt, e.vx = IIF(BIN_AND(e.flags, 512) <> 0, 0, e.vx), e.vy = IIF(BIN_AND(e.flags, 512) <> 0, 0, e.vy) WHERE e.id = :eid;
+      IF (legs <> 22) THEN EXECUTE PROCEDURE set_anims(eid, 22, NULL);
+      EXIT;
+    END
   END
 
   -- the enemy: lost when dead, or unseen for a while; a new one is noticed by the senses of the skill

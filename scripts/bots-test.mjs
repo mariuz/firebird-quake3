@@ -776,6 +776,64 @@ if (item) {
   const bad = lines.filter((l) => !l.startsWith(bot.BOT.trim() + ': ') || /[{}~^]/.test(l));
   assert(bad.length === 0, `${lines.length} lines said whole, e.g. "${lines[0]}" (bad: ${bad.slice(0, 2).join(' | ') || 'none'})`);
 }
+// typing (AINode_Stand, EF_TALK): a bot with a line to say stands two seconds with the balloon over its head, and
+// the line comes when they are over; and a bot that is no easy fragger lets one be who is typing
+{
+  const [me] = await q(`SELECT e.bot, b.skill FROM ents e JOIN bot_defs b ON b.name = e.bot WHERE e.id = ${b}`);
+  const setChar = async (k, v) => {
+    await db.exec(`DELETE FROM bot_chatchar WHERE bot = '${me.BOT.trim()}' AND skill = ${me.SKILL} AND ckey = '${k}'`);
+    if (v !== null && v !== undefined) await db.exec(`INSERT INTO bot_chatchar (bot, skill, ckey, val) VALUES ('${me.BOT.trim()}', ${me.SKILL}, '${k}', ${v})`);
+  };
+  const saved = Object.fromEntries((await q(`SELECT ckey, val FROM bot_chatchar WHERE bot = '${me.BOT.trim()}' AND skill = ${me.SKILL} AND ckey IN ('enterexitgame', 'easy_fragger')`)).map((r) => [r.CKEY.trim(), r.VAL]));
+  if ((await q(`SELECT deadflag FROM ents WHERE id = ${b}`))[0].DEADFLAG) await db.exec(`EXECUTE PROCEDURE bot_respawn(${b})`);
+  // (two nodes 250 to 350 apart with nothing between their eyes)
+  let node = null;
+  for (const c of await q('SELECT FIRST 40 w.x, w.y, w.z, o.x ox, o.y oy, o.z oz FROM waypoints w JOIN waypoints o ON ABS(o.z - w.z) < 4 AND ABS(o.y - w.y) < 4 AND o.x - w.x BETWEEN 250 AND 350 ORDER BY w.id, o.id')) {
+    if ((await q(`SELECT fraction f FROM trace_move(NULL, 0,0,0,0,0,0, ${c.X}, ${c.Y}, ${c.Z + 26}, ${c.OX}, ${c.OY}, ${c.OZ + 26}, 1)`))[0].F === 1) { node = c; break; }
+  }
+  const [was] = await q(`SELECT x, y, z, yaw, flags FROM ents WHERE id = ${pe}`);
+  if (!node) console.log('(no room for the typing check)');
+  else {
+    await db.exec("UPDATE ents SET nextthink = 1e9, flags = BIN_OR(flags, 64) WHERE classname = 'bot'");
+    await db.exec(`UPDATE ents SET flags = BIN_OR(flags, 64), x = ${node.OX}, y = ${node.OY}, z = ${node.OZ}, yaw = 180, vx = 0, vy = 0, vz = 0 WHERE id = ${pe}`);
+    await db.exec(`UPDATE ents SET x = ${node.X}, y = ${node.Y}, z = ${node.Z}, yaw = 0, ideal_yaw = 0, vx = 0, vy = 0, vz = 0, flags = BIN_OR(flags, 512), enemy_id = NULL, goal_id = NULL, health = 100,
+                    last_chat = -100, quad_finished = 0, haste_finished = 0, invis_finished = 0, regen_finished = 0, enviro_finished = 0 WHERE id = ${b}`);
+    for (const id of [b, pe]) await db.exec(`EXECUTE PROCEDURE link_ent(${id})`);
+    await setChar('enterexitgame', 1);
+    const m0 = (await q('SELECT COALESCE(MAX(id), 0) m FROM messages'))[0].M;
+    await db.exec(`EXECUTE PROCEDURE bot_chat_event(${b}, 'game_enter', NULL, 0)`);
+    const [s1] = await q(`SELECT BIN_AND(e.effects, 4194304) talk, e.talk_until - g.time_ left_, e.talk_line line, (SELECT COUNT(*) FROM messages m WHERE m.id > ${m0}) said FROM ents e, game g WHERE e.id = ${b}`);
+    await db.exec(`UPDATE ents SET nextthink = 0 WHERE id = ${b}`);
+    for (let i = 0; i < 12; i++) await tic();
+    const [s2] = await q(`SELECT BIN_AND(e.effects, 4194304) talk, e.x, e.y, (SELECT COUNT(*) FROM messages m WHERE m.id > ${m0}) said FROM ents e WHERE e.id = ${b}`);
+    const balloon = (await db.query('SELECT * FROM frame_all(0, 2147483647, 2147483647, 0)', [], { rowMode: 'array' })).rows.some((r) => r[0] === 2 && r[1] === b && (r[5] & 4194304));
+    let line = null, tics = 12;
+    for (; tics < 60 && !line; tics++) { await tic(); line = (await q(`SELECT FIRST 1 msg FROM messages WHERE id > ${m0} ORDER BY id`))[0]?.MSG.trim() ?? null; }
+    const [s3] = await q(`SELECT BIN_AND(e.effects, 4194304) talk, e.talk_until u FROM ents e WHERE e.id = ${b}`);
+    assert(s1.TALK && Math.abs(s1.LEFT_ - 2) < 0.01 && s1.SAID === 0 && s1.LINE?.startsWith(me.BOT.trim() + ': ') && s2.TALK && s2.SAID === 0 && Math.hypot(s2.X - node.X, s2.Y - node.Y) < 1
+      && line === s1.LINE.trim() && tics >= 38 && tics <= 46 && !s3.TALK && s3.U === null,
+      `a bot with a line to say stands typing, the balloon up${balloon ? ' (in the frame too)' : ''}, and says it ${tics} tics on: ${line}`);
+    // we are typing, in its sight
+    await db.exec(`UPDATE ents SET nextthink = 1e9, enemy_id = NULL, x = ${node.X}, y = ${node.Y}, z = ${node.Z}, yaw = 0 WHERE id = ${b}`);
+    await db.exec(`EXECUTE PROCEDURE link_ent(${b})`);
+    await db.exec(`UPDATE ents SET flags = BIN_AND(flags, BIN_NOT(64)) WHERE id = ${pe}`);
+    const sees = (await q(`SELECT visible(${b}, ${pe}) v FROM rdb$database`))[0].V;
+    const target = async () => (await q(`SELECT bot_find_target(${b}) t FROM rdb$database`))[0].T;
+    await db.exec('EXECUTE PROCEDURE player_talk(1)');
+    const up = (await q(`SELECT BIN_AND(effects, 4194304) talk FROM ents WHERE id = ${pe}`))[0].TALK;
+    await setChar('easy_fragger', 0); const polite = await target();
+    await setChar('easy_fragger', 1); const rude = await target();
+    await db.exec('EXECUTE PROCEDURE player_talk(0)');
+    await setChar('easy_fragger', 0); const done = await target();
+    if (!sees) console.log('(the typing check: the bot does not see us there)');
+    else assert(up && polite === null && rude === pe && done === pe,
+      `we are typing, the balloon up: a bot that is no easy fragger lets us be (${polite}), an easy fragger does not (${rude}); the line sent, we are its enemy (${done})`);
+    for (const k of ['enterexitgame', 'easy_fragger']) await setChar(k, saved[k] ?? null);
+    await db.exec(`UPDATE ents SET x = ${was.X}, y = ${was.Y}, z = ${was.Z}, yaw = ${was.YAW}, flags = ${was.FLAGS} WHERE id = ${pe}`);
+    await db.exec(`EXECUTE PROCEDURE link_ent(${pe})`);
+    await db.exec(`UPDATE ents SET last_chat = -100, enemy_id = NULL WHERE id = ${b}`);
+  }
+}
 // TossClientItems: a bot killed with the rocket launcher in hand and the quad running drops both; they fly,
 // bounce and rest near where it died; the quad gives what it had left, and a dropped item taken is gone
 {

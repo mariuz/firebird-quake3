@@ -109,6 +109,14 @@ BEGIN
   ELSE IF (kind = 'praise') THEN EXECUTE PROCEDURE bot_say(eid, 'random_misc', chat_name(pe), chat_name(eid), NULL, NULL, NULL, 'Gauntlet', 0, 0);
 END^
 
+-- the player is typing (the page's line has the keys) or done: the balloon over its head (EF_TALK, the client's
+-- BUTTON_TALK), which the bots that are no easy fraggers respect (bot_find_target)
+CREATE OR ALTER PROCEDURE player_talk (on_ SMALLINT)
+AS
+BEGIN
+  UPDATE ents e SET e.effects = IIF(:on_ = 1 AND e.health > 0, BIN_OR(e.effects, 4194304), BIN_AND(e.effects, BIN_NOT(4194304))) WHERE e.id = player_ent();
+END^
+
 -- "say": the player's line goes to the console, is matched to an intent and given to the bots it is for.
 --   `vec`  its embedding, the numbers separated by commas, or NULL
 -- An order (accompany, camp, get, kill, dismiss) is for the bots of the player's team, those named in the line

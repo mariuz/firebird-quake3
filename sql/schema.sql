@@ -291,7 +291,7 @@ CREATE TABLE ents (
   model_id   INTEGER,                   -- NULL = invisible
   frame      INTEGER DEFAULT 0 NOT NULL,
   skin       INTEGER DEFAULT 0 NOT NULL,
-  effects    INTEGER DEFAULT 0 NOT NULL,  -- EF_: 1 rotate+bob (items) 2 gib 8 plasma 16 rocket 32 grenade 64 bfg 128 shell 256 invisible 512 quad 1024 regen 2048 haste 4096 enviro
+  effects    INTEGER DEFAULT 0 NOT NULL,  -- EF_: 1 rotate+bob (items) 2 gib 8 plasma 16 rocket 32 grenade 64 bfg 128 shell 256 invisible 512 quad 1024 regen 2048 haste 4096 enviro 4194304 talking (EF_TALK: the balloon)
   renderfx   INTEGER DEFAULT 0 NOT NULL,
   x DOUBLE PRECISION DEFAULT 0 NOT NULL, y DOUBLE PRECISION DEFAULT 0 NOT NULL, z DOUBLE PRECISION DEFAULT 0 NOT NULL,
   vx DOUBLE PRECISION DEFAULT 0 NOT NULL, vy DOUBLE PRECISION DEFAULT 0 NOT NULL, vz DOUBLE PRECISION DEFAULT 0 NOT NULL,
@@ -365,6 +365,9 @@ CREATE TABLE ents (
   -- players and bots
   bot        VARCHAR(16),                   -- bots: the bot's name
   last_chat  DOUBLE PRECISION DEFAULT -100 NOT NULL,   -- bots: when it last said something (25 s between)
+  talk_until DOUBLE PRECISION,              -- bots: typing a line until then (AINode_Stand's stand_time; the dead: the line is said then)
+  talk_find  DOUBLE PRECISION,              -- bots: when the typing one next looks for an enemy (standfindenemy_time)
+  talk_line  VARCHAR(200),                  -- bots: the line being typed, as the console will show it (NULL: one the player does not hear)
   -- the rewards (PERS_*_COUNT, EF_AWARD_*): when the last kill was (two in 3 s is excellent), the railgun
   -- hits in a row (two is impressive), the last award (1 excellent 2 impressive 3 gauntlet) and when
   last_kill    DOUBLE PRECISION DEFAULT -10 NOT NULL,

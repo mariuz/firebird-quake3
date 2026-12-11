@@ -123,7 +123,7 @@ export function loadBotChat(pak, bots) {
       // and how it fights (bot_cv in sql/bots.sql): reaction, aim (per gun where the file says), alertness, turning,
       // the attack's skill, the fire throttle, how often it jumps and crouches in a fight, how much it camps
       for (const [k, v] of Object.entries(ch)) {
-        const m = k.match(/^CHARACTERISTIC_(REACTIONTIME|AIM_ACCURACY(?:_\w+)?|AIM_SKILL(?:_\w+)?|ALERTNESS|VIEW_MAXCHANGE|VIEW_FACTOR|ATTACK_SKILL|FIRETHROTTLE|JUMPER|CROUCHER|CAMPER)$/);
+        const m = k.match(/^CHARACTERISTIC_(REACTIONTIME|AIM_ACCURACY(?:_\w+)?|AIM_SKILL(?:_\w+)?|ALERTNESS|VIEW_MAXCHANGE|VIEW_FACTOR|ATTACK_SKILL|FIRETHROTTLE|JUMPER|CROUCHER|CAMPER|EASY_FRAGGER)$/);
         if (m && typeof v === 'number') chars.push([b.name, s, m[1].toLowerCase(), v]);
       }
     }

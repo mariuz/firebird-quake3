@@ -675,9 +675,18 @@ seconds a bot (`TIME_BETWEENCHATTING`) except at a level's start and end:
 | it hits and does not kill | `t_damage` | `hit_nokill` (at half the characteristic) | 0 victim, 1 weapon |
 | nothing to fight | `bot_think`, one think in 200 | `random_misc` or `random_insult` | 0 random opponent, 1 own, 4 map, 5 a random weapon |
 
-The player is called by `player.name` (the page's *Name*, "Player" by default). Not done: the synonym
-substitution of `syn.c`, the typing delay (Quake III's bots stand still for the seconds it takes to type
-at their `CHAT_CPM`), the chat balloon and `hit_talking`, and replies to what the player says. The HUD
+The player is called by `player.name` (the page's *Name*, "Player" by default). A line is typed before it is said, as `AINode_Stand` has it: `bot_say`'s `hold` keeps it in `ents.talk_line`
+and the bot stands for `BotChatTime`'s two seconds (Quake III's own constant; the `CHAT_CPM` sum is commented
+out there) with the balloon over its head (`EF_TALK`, the entity's `effects` bit 4194304, drawn by
+`src/scene.js` from `sprites/balloon4`), looking for an enemy once a second; with one found the line is lost
+to the fight, else `bot_talk_done` says it. The lines of joining, the level's start, a kill, a hit and idle
+talk are typed; a dead bot's comes two seconds after its death without the balloon, and the level's end and
+leaving are said at once. No line is begun with a powerup running, off the ground, in the water, or (but
+for the two greetings) with an enemy in sight (`bot_chat_ok`: `BotValidChatPosition`, `BotVisibleEnemies`).
+The player's balloon is up while the page's *Say* line has the keys (`player_talk`), and a bot whose
+`CHARACTERISTIC_EASY_FRAGGER` is under 0.5 takes nobody for a new enemy whose balloon is up (`BotFindEnemy`).
+Not done: the synonym substitution of `syn.c`, `hit_talking` (in Quake III the 25 seconds between lines
+keep it from ever being said) and replies to what the player says. The HUD
 wraps long console lines.
 
 ### Talking to the bots: `chat.sql`, EmbeddingGemma 2

@@ -1167,6 +1167,8 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
         const at = flagTrail(e);
         if (fid) r.drawMd3(res.models.get(fid).mdl, 0, at.origin, at.axis, null, light);
       }
+      // typing a line: the balloon over the head, before any medal (CG_PlayerSprites: EF_TALK)
+      if (e.effects & 4194304 && !isCorpse) { r.drawSprite('sprites/balloon4', [e.x, e.y, e.z + 48], 20, 'blend'); continue; }
       // a fresh reward floats over the head (CG_PlayerSprites, CG_PlayerFloatSprite)
       const medal = e.effects & 8192 ? 'excellent' : e.effects & 32768 ? 'impressive' : e.effects & 16384 ? 'gauntlet'
         : e.effects & 524288 ? 'capture' : e.effects & 1048576 ? 'assist' : e.effects & 2097152 ? 'defend' : null;
