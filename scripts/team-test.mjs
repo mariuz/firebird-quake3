@@ -241,7 +241,12 @@ const foe = blue[0], foe2 = blue[1];
     const atUs = off(await look());
     await db.exec(`UPDATE ents SET acc_arrive_t = (SELECT time_ - 3 FROM game) WHERE id = ${b0.ID}`);
     const heads = new Set();
-    for (let i = 0; i < 80; i++) { await think(); heads.add(Math.round((await look()).YAW / 10)); }
+    // (the leader's next orders may reset its arrival in these thinks: arrived again, it would look at us for 2 s
+    // of a clock that stands still here, so the arrival is kept 3 s old)
+    for (let i = 0; i < 80; i++) {
+      await db.exec(`UPDATE ents SET acc_arrive_t = (SELECT time_ - 3 FROM game) WHERE id = ${b0.ID} AND acc_arrive_t IS NOT NULL`);
+      await think(); heads.add(Math.round((await look()).YAW / 10));
+    }
     // walked into: our box against its (4 to spare), we face it
     const [bp] = await q(`SELECT x, y, z FROM ents WHERE id = ${b0.ID}`);
     await db.exec(`UPDATE ents SET x = ${bp.X - 32}, y = ${bp.Y}, z = ${bp.Z}, yaw = 0, vx = 0, vy = 0, vz = 0 WHERE id = ${me}`);
