@@ -786,13 +786,23 @@ if (item) {
   };
   const saved = Object.fromEntries((await q(`SELECT ckey, val FROM bot_chatchar WHERE bot = '${me.BOT.trim()}' AND skill = ${me.SKILL} AND ckey IN ('enterexitgame', 'easy_fragger')`)).map((r) => [r.CKEY.trim(), r.VAL]));
   if ((await q(`SELECT deadflag FROM ents WHERE id = ${b}`))[0].DEADFLAG) await db.exec(`EXECUTE PROCEDURE bot_respawn(${b})`);
-  // (two nodes 250 to 350 apart with nothing between their eyes)
-  let node = null;
+  // (two nodes 250 to 350 apart with nothing between their eyes, the first of them no place that carries one
+  // off, a jump pad or a mover: a bot held there three tics stays; none such among those in sight fails below)
+  let node = null, clear = 0;
+  await db.exec("UPDATE ents SET nextthink = 1e9, flags = BIN_OR(flags, 64) WHERE classname = 'bot'");
   for (const c of await q('SELECT FIRST 40 w.x, w.y, w.z, o.x ox, o.y oy, o.z oz FROM waypoints w JOIN waypoints o ON ABS(o.z - w.z) < 4 AND ABS(o.y - w.y) < 4 AND o.x - w.x BETWEEN 250 AND 350 ORDER BY w.id, o.id')) {
-    if ((await q(`SELECT fraction f FROM trace_move(NULL, 0,0,0,0,0,0, ${c.X}, ${c.Y}, ${c.Z + 26}, ${c.OX}, ${c.OY}, ${c.OZ + 26}, 1)`))[0].F === 1) { node = c; break; }
+    if ((await q(`SELECT fraction f FROM trace_move(NULL, 0,0,0,0,0,0, ${c.X}, ${c.Y}, ${c.Z + 26}, ${c.OX}, ${c.OY}, ${c.OZ + 26}, 1)`))[0].F !== 1) continue;
+    clear++;
+    await db.exec(`UPDATE ents SET x = ${c.X}, y = ${c.Y}, z = ${c.Z}, vx = 0, vy = 0, vz = 0 WHERE id = ${b}`);
+    await db.exec(`EXECUTE PROCEDURE link_ent(${b})`);
+    for (let i = 0; i < 3; i++) { await db.exec(`EXECUTE PROCEDURE touch_triggers(${b})`); await tic(); }
+    const [at] = await q(`SELECT x, y, z, health FROM ents WHERE id = ${b}`);
+    if (at.HEALTH > 0 && Math.hypot(at.X - c.X, at.Y - c.Y) < 1 && Math.abs(at.Z - c.Z) < 4) { node = c; break; }
+    if (at.HEALTH <= 0) await db.exec(`EXECUTE PROCEDURE bot_respawn(${b})`);
   }
   const [was] = await q(`SELECT x, y, z, yaw, flags FROM ents WHERE id = ${pe}`);
-  if (!node) console.log('(no room for the typing check)');
+  if (!node && clear) assert(false, `the typing check: none of ${clear} spots in sight of another keeps a held bot`);
+  else if (!node) console.log('(no room for the typing check)');
   else {
     await db.exec("UPDATE ents SET nextthink = 1e9, flags = BIN_OR(flags, 64) WHERE classname = 'bot'");
     await db.exec(`UPDATE ents SET flags = BIN_OR(flags, 64), x = ${node.OX}, y = ${node.OY}, z = ${node.OZ}, yaw = 180, vx = 0, vy = 0, vz = 0 WHERE id = ${pe}`);
