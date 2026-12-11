@@ -835,7 +835,7 @@ assert(colorFromString(4).join() === '1,0,0' && colorFromString('6').join() === 
   const b = makeBinds();
   const first = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', KeyA: 'moveleft', KeyD: 'moveright', ArrowLeft: 'left', Space: 'moveup', KeyC: 'movedown', ShiftLeft: 'speed',
     ControlLeft: 'attack', KeyF: 'attack', Mouse0: 'attack', Mouse2: 'zoom', KeyZ: 'zoom', Digit5: 'weapon5', Slash: 'weapnext', WheelDown: 'weapnext', WheelUp: 'weapprev',
-    Enter: 'useitem', Tab: 'scores', KeyT: 'chat', KeyP: 'pause', KeyG: 'give' };
+    Enter: 'useitem', Tab: 'scores', KeyT: 'chat', KeyY: 'teamchat', KeyP: 'pause', KeyG: 'give' };
   const codes = [...b.keys()];
   assert(Object.entries(first).every(([code, a]) => b.get(code) === a) && new Set(ACTIONS.map((a) => a[0])).size === ACTIONS.length && codes.length === new Set(codes).size
     && Object.keys(savedBinds(b)).length === 0 && mouseCode(0) === 'Mouse0' && wheelCode(120) === 'WheelDown' && wheelCode(-120) === 'WheelUp',

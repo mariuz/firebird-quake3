@@ -440,6 +440,7 @@ CREATE TABLE ents (
   acc_arrived SMALLINT DEFAULT 0 NOT NULL,
   get_id     INTEGER,                       -- a bot told to get an item (LTG_GETITEM, chat.sql): which, and until when
   get_until  DOUBLE PRECISION,
+  base_tt    DOUBLE PRECISION,              -- how far from the team's base along the graph, when the orders were last given (ctf_base_travel)
   ctf_role   SMALLINT DEFAULT 0 NOT NULL,   -- the team's order (ctf_orders): 0 none, 1 defend the base, 2 get the flag, 3 go with the flag carrier
   ctf_goal   SMALLINT DEFAULT 0 NOT NULL,   -- 1: its get_id or def_id is its own flag play (bot_ctf_goals), not an order
   ctf_hurt     DOUBLE PRECISION DEFAULT -1000 NOT NULL,   -- capture the flag's teamState: when it last hurt the enemy's flag

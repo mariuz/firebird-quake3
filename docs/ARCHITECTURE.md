@@ -690,7 +690,7 @@ and small talk that asks nothing) with a few ways of saying each, 94 phrases in 
 embeds them once with Google's EmbeddingGemma 2 (`onnx-community/embeddinggemma-2-ONNX`, the text model alone at
 4 bits, the task prefix for sentence similarity, the leading 128 of its 768 dimensions normalized again, its
 Matryoshka truncation) into `src/intentvecs.js`, and the loader puts them in `bot_phrase_dims`, a row a dimension.
-On the page, T or Y opens the *Say* line; with *Understand* ticked `src/chat.js` fetches Transformers.js and the
+On the page, T opens the *Say* line and Y opens it for the team alone (`player_say`'s `tsay`: `G_Say`'s `SAY_TEAM`, the line as "(Player) (place): …", heard by the team's bots only; outside a team game a line to everyone); with *Understand* ticked `src/chat.js` fetches Transformers.js and the
 model (175 MB once, then the browser's cache; WebGPU only: the quantized builds keep the embedding table
 quantized, which onnxruntime's WebAssembly backend cannot run), embeds the line the same way and passes the
 128 numbers to `player_say(msg, vec)`. That is all the JavaScript does: the text becomes numbers. In SQL the

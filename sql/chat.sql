@@ -115,20 +115,30 @@ END^
 -- or all of them (BotMatchMessage: only a teammate is obeyed); in a free-for-all nobody obeys. A question is
 -- answered by the bots named, or by the team, or by the nearest bot; a greeting, a taunt or praise by the bot
 -- named or the nearest. Returns what was understood, how sure (the similarity; 1 for a word-for-word match) and
--- how many bots took it
-CREATE OR ALTER PROCEDURE player_say (msg VARCHAR(200), vec VARCHAR(4000) DEFAULT NULL)
+-- how many bots took it.
+--   `tsay` 1: said to the team (say_team, G_Say's SAY_TEAM): the line names its speaker in brackets and says where
+-- it is, and only the team's bots hear it; outside a team game, and from a spectator, it is a line to everyone
+CREATE OR ALTER PROCEDURE player_say (msg VARCHAR(200), vec VARCHAR(4000) DEFAULT NULL, tsay SMALLINT DEFAULT 0)
 RETURNS (kind VARCHAR(20), arg VARCHAR(40), score DOUBLE PRECISION, heard INTEGER)
 AS
 DECLARE pe INTEGER; DECLARE intent INTEGER; DECLARE p INTEGER; DECLARE q INTEGER; DECLARE i INTEGER; DECLARE low VARCHAR(200);
 DECLARE gt SMALLINT; DECLARE pteam SMALLINT; DECLARE spec SMALLINT; DECLARE named INTEGER; DECLARE b INTEGER; DECLARE target INTEGER;
-DECLARE ordered SMALLINT;
+DECLARE ordered SMALLINT; DECLARE place VARCHAR(80);
 BEGIN
   heard = 0;
   msg = TRIM(msg);
   IF (msg = '') THEN EXIT;
   pe = player_ent();
   low = LOWER(msg);
-  EXECUTE PROCEDURE say(SUBSTRING(chat_name(pe) || ': ' || msg FROM 1 FOR 200));
+  SELECT g.gametype FROM game g WHERE g.id = 1 INTO gt;
+  SELECT o.pteam, (SELECT pl.spectator FROM player pl WHERE pl.id = 1) FROM ents o WHERE o.id = :pe INTO pteam, spec;
+  tsay = IIF(tsay = 1 AND gt >= 3 AND spec = 0, 1, 0);
+  IF (tsay = 1) THEN
+  BEGIN
+    SELECT ' (' || TRIM(o.message) || ')' FROM locations o WHERE o.id = team_location(:pe) INTO place;
+    EXECUTE PROCEDURE say(SUBSTRING('(' || chat_name(pe) || ')' || COALESCE(place, '') || ': ' || msg FROM 1 FOR 200));
+  END
+  ELSE EXECUTE PROCEDURE say(SUBSTRING(chat_name(pe) || ': ' || msg FROM 1 FOR 200));
   EXECUTE PROCEDURE snd_local('sound/player/talk.wav');
   IF (vec IS NOT NULL AND TRIM(vec) <> '') THEN
   BEGIN
@@ -154,8 +164,6 @@ BEGIN
   END
   SELECT n.kind, n.arg FROM bot_intents n WHERE n.id = :intent INTO kind, arg;
   IF (kind IS NULL OR kind = 'chat') THEN BEGIN kind = NULL; SUSPEND; EXIT; END
-  SELECT g.gametype FROM game g WHERE g.id = 1 INTO gt;
-  SELECT o.pteam, (SELECT pl.spectator FROM player pl WHERE pl.id = 1) FROM ents o WHERE o.id = :pe INTO pteam, spec;
   -- the team's leader (BotMatch_WhoIsTeamLeader, _StartTeamLeaderShip, _StopTeamLeaderShip): asked for, the bot
   -- that leads says so; "I am the leader" makes us it for every bot of the team; "I quit" leaves the team without
   -- one and us out of it (notleader), and the bots find one among themselves (bot_team_ai)
@@ -188,7 +196,7 @@ BEGIN
   ordered = IIF(kind IN ('accompany', 'camp', 'dismiss', 'get', 'kill', 'defend'), 1, 0);
   -- the bots named in the line
   SELECT COUNT(*) FROM ents e WHERE e.classname = 'bot' AND e.queued = 0 AND POSITION(LOWER(TRIM(e.bot)) IN :low) > 0
-     AND (:ordered = 0 OR (:gt >= 3 AND e.pteam = :pteam)) INTO named;
+     AND (:ordered = 0 OR (:gt >= 3 AND e.pteam = :pteam)) INTO named;   -- (an enemy named in a line to the team does not hear it, and nobody else is asked)
   IF (ordered = 1 AND (gt < 3 OR spec = 1)) THEN
   BEGIN
     EXECUTE PROCEDURE say('(the bots take orders from a teammate: play a team game)');
@@ -204,11 +212,11 @@ BEGIN
   FOR SELECT e.id FROM ents e CROSS JOIN ents me
        WHERE me.id = :pe AND e.classname = 'bot' AND e.queued = 0
          AND (:named = 0 OR POSITION(LOWER(TRIM(e.bot)) IN :low) > 0)
-         AND (:ordered = 0 OR e.pteam = :pteam)
+         AND (:ordered = 0 OR e.pteam = :pteam) AND (:tsay = 0 OR e.pteam = :pteam)
          -- (unnamed, a question goes to the team, or in a free-for-all to the nearest bot; the rest to the nearest)
          AND (:named > 0 OR :ordered = 1 OR (:kind IN ('whereareyou', 'whatareyoudoing') AND :gt >= 3 AND e.pteam = :pteam)
               OR e.id = (SELECT FIRST 1 o.id FROM ents o WHERE o.classname = 'bot' AND o.queued = 0 AND o.health > 0
-                           AND (:gt < 3 OR :kind NOT IN ('whereareyou', 'whatareyoudoing') OR o.pteam = :pteam)
+                           AND (:gt < 3 OR :kind NOT IN ('whereareyou', 'whatareyoudoing') OR o.pteam = :pteam) AND (:tsay = 0 OR o.pteam = :pteam)
                           ORDER BY (o.x - me.x) * (o.x - me.x) + (o.y - me.y) * (o.y - me.y) + (o.z - me.z) * (o.z - me.z)))
        ORDER BY e.id INTO b
   DO

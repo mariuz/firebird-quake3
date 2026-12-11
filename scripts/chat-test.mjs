@@ -55,6 +55,11 @@ assert(where.KIND.trim() === 'whereareyou' && where.HEARD === 1 && answer, `"Sar
 const lit = await say('Grunt, what are you doing?', null), none = await say('stick with me', null);
 assert(lit.KIND?.trim() === 'whatareyoudoing' && lit.SCORE === 1 && none.KIND === null, `without a vector a phrase in the line as it stands is matched (${lit.KIND?.trim()}), another way of saying it is not (${none.KIND})`);
 
+// (a line for the team, where there is none, is a line to everyone)
+const ffaTeam = (await q('SELECT * FROM player_say(?, ?, 1)', ['Sarge where are you now', vecOf('Sarge where are you now')]))[0];
+const ffaLine = (await lines()).filter((l) => l.includes('Sarge where are you now')).at(-1);
+assert(ffaTeam.HEARD === 1 && /^\w+: Sarge/.test(ffaLine), `said to the team in a free-for-all, a line goes to everyone: ${ffaLine}`);
+
 // a team game: the bots of our team do as they are told
 await loadMap(db, pak, res, 'q3dm1', { skill: 3, bots: 5, link: false, gametype: 3, team: 1 });
 while ((await buildWaypoints(db, 1e9, 1e9)) > 0);
@@ -204,6 +209,21 @@ assert(who0.KIND.trim() === 'whoisleader' && who0.HEARD === 0 && quit.KIND.trim(
   && mates.some((m) => m.ID === elected) && who1.HEARD === 1 && answered?.includes(mates.find((m) => m.ID === elected).BOT)
   && iam.KIND.trim() === 'iamleader' && l2.L === pe && l2.N === 0 && who2.HEARD === 0,
   `the leadership: we lead and nobody answers "who is our leader"; we quit and ${mates.find((m) => m.ID === elected)?.BOT} takes it: ${answered}; "I am the leader now" and it is ours again`);
+
+// a line to the team alone (say_team): its speaker in brackets with the place it is at, where the arena names
+// places; an enemy named in it does not hear it, and hears the same line said to everyone
+{
+  const foeLine = `${foe.BOT} where are you now`;
+  const quiet = (await q('SELECT * FROM player_say(?, ?, 1)', [foeLine, vecOf('Sarge where are you now')]))[0];
+  const teamLine = (await lines()).filter((l) => l.includes(foeLine)).at(-1);
+  const mateAsk = (await q('SELECT * FROM player_say(?, ?, 1)', [`${m0.BOT} where are you now`, vecOf('Sarge where are you now')]))[0];
+  const loud = (await q('SELECT * FROM player_say(?, ?)', [foeLine, vecOf('Sarge where are you now')]))[0];
+  const allLine = (await lines()).filter((l) => l.includes(foeLine)).at(-1);
+  const places = (await q('SELECT COUNT(*) n FROM locations'))[0].N;
+  assert(quiet.KIND.trim() === 'whereareyou' && quiet.HEARD === 0 && mateAsk.HEARD === 1 && loud.HEARD === 1
+    && (places ? /^\(\w+\) \([^)]+\): / : /^\(\w+\): /).test(teamLine) && /^\w+: /.test(allLine),
+    `said to the team, "${teamLine}": ${foe.BOT} of the other team does not hear it (${quiet.HEARD}), ${m0.BOT} of ours answers; said to everyone, "${allLine}", ${foe.BOT} answers`);
+}
 
 console.log(failed ? `${failed} FAILED` : 'all good');
 process.exit(failed ? 1 : 0);

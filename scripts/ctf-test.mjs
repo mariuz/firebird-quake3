@@ -282,6 +282,33 @@ if ((await q('SELECT deadflag d FROM ents WHERE id = ' + pe))[0].D) await db.exe
 await db.exec('EXECUTE PROCEDURE set_spectator(1)');
 while ((await buildWaypoints(db, 1e9, 1e9)) > 0);
 await db.exec("UPDATE ents SET health = 100, deadflag = 0, enemy_id = NULL WHERE classname = 'bot' AND health <= 0");
+// the orders take the team by the way to its base (BotSortTeamMatesByBaseTravelTime), now that there is a graph:
+// of two bots, the one with the shorter way defends, though the other is nearer as the crow flies
+{
+  const two = (await q("SELECT e.id, e.x, e.y, e.z FROM ents e WHERE e.classname = 'bot' AND e.pteam = 1 ORDER BY e.id"));
+  const [bn] = await q(`SELECT FIRST 1 w.id FROM waypoints w WHERE w.ent_id = ${redFlag.ID} AND w.kind = 2`);
+  await db.exec(`EXECUTE PROCEDURE wp_travel_cached(${bn.ID}, 0)`);
+  // (the ways from the base stand in for the ways to it in looking for the two spots; the ways to it are then measured)
+  const nodes = await q(`SELECT w.id, w.x, w.y, w.z, c.dist FROM wp_tcache c JOIN waypoints w ON w.id = c.node WHERE c.src = ${bn.ID} AND c.rj = 0`);
+  const st = (r) => dist(r, redFlag);
+  nodes.sort((a, b) => (b.DIST - st(b)) - (a.DIST - st(a)));
+  let found = null;
+  for (const A of nodes.slice(0, 8)) {
+    const B = nodes.filter((r) => st(r) > st(A) + 200 && r.DIST < A.DIST - 400).sort((a, b) => st(a) - st(b))[0];
+    if (!B) continue;
+    await db.exec(`UPDATE ents SET x = ${A.X}, y = ${A.Y}, z = ${A.Z}, ctf_role = 0 WHERE id = ${two[0].ID}`);
+    await db.exec(`UPDATE ents SET x = ${B.X}, y = ${B.Y}, z = ${B.Z}, ctf_role = 0 WHERE id = ${two[1].ID}`);
+    await db.exec('UPDATE game SET ctf_strat1 = 0');
+    await db.exec('EXECUTE PROCEDURE ctf_orders(1)');
+    const r = await q(`SELECT id, base_tt t, ctf_role r FROM ents WHERE id IN (${two[0].ID}, ${two[1].ID}) ORDER BY id`);
+    if (r[1].T < r[0].T - 200) { found = { A, B, r }; break; }
+  }
+  assert(two.length === 2 && found && found.r[1].R === 1 && found.r[0].R === 2 && st(found.A) < st(found.B),
+    found ? `the orders go by the way to the base: a bot ${st(found.A).toFixed(0)} units from it with ${found.r[0].T.toFixed(0)} to walk gets the flag, one ${st(found.B).toFixed(0)} away with ${found.r[1].T.toFixed(0)} to walk defends`
+          : 'the orders go by the way to the base (no two spots found where the way and the straight line disagree)');
+  for (const e of two) await db.exec(`UPDATE ents SET x = ${e.X}, y = ${e.Y}, z = ${e.Z}, ctf_role = 0 WHERE id = ${e.ID}`);
+  await db.exec('UPDATE game SET ctf_sig1 = NULL, ctf_ord1 = NULL');
+}
 const runner = (await q("SELECT e.id, e.bot FROM ents e WHERE e.classname = 'bot' AND e.pteam = 1 ORDER BY e.id"))[0];
 // (the others out of its team, so that the orders are for it alone, whatever the flags do)
 await db.exec(`UPDATE ents SET pteam = 2 WHERE classname = 'bot' AND id <> ${runner.ID}`);

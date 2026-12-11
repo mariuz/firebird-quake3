@@ -32,7 +32,8 @@ export const ACTIONS = [
   ['weapon9', 'BFG', 'weapon 9', ['Digit9']],
   ['useitem', 'Use item', '+button2', ['Enter', 'KeyH']],
   ['scores', 'Show scores', '+scores', ['Tab']],
-  ['chat', 'Say', 'messagemode', ['KeyT', 'KeyY']],
+  ['chat', 'Say', 'messagemode', ['KeyT']],
+  ['teamchat', 'Say to the team', 'messagemode2', ['KeyY']],
   ['pause', 'Pause', 'pause', ['KeyP', 'Pause']],
   ['give', 'Give all (a cheat)', 'give all', ['KeyG']],
 ];

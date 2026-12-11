@@ -124,8 +124,10 @@ function actionDown(a) {
   else if (a === 'scores') scoreboard = true;
   else if (a === 'zoom') zoom(true);
   else if (a === 'pause') paused = !paused;
-  else if (a === 'chat' && !demoPlaying) {
+  else if ((a === 'chat' || a === 'teamchat') && !demoPlaying) {
     keys.clear(); document.exitPointerLock?.();
+    chatTeam = a === 'teamchat';
+    $('chat').placeholder = chatTeam ? 'to the team…' : 'follow me…';
     // (the line to type on is the page's, under the picture: off the full screen for it)
     if (fullScreen()) document.exitFullscreen().catch(() => {}).finally(() => $('chat').focus()); else $('chat').focus();
   }
@@ -139,7 +141,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
   if (!running || binding) return;
   const action = binds.get(e.code);
-  if (action) { e.preventDefault(); if (!e.repeat || !['pause', 'chat', 'give', 'useitem'].includes(action)) actionDown(action); }
+  if (action) { e.preventDefault(); if (!e.repeat || !['pause', 'chat', 'teamchat', 'give', 'useitem'].includes(action)) actionDown(action); }
   if (demoPlaying && (e.code === 'ArrowLeft' || e.code === 'ArrowRight') && last) seekDemo(last.TIME_ - demoInfo.start + (e.code === 'ArrowLeft' ? -5 : 5)).catch((err) => console.error(err));
   // quick save and quick load (Quake II's F6 and F9 are F5 and F9 here), into the browser's storage
   if (e.code === 'F5' || e.code === 'F9') {
@@ -909,9 +911,11 @@ $('loadgame').addEventListener('change', async (e) => {
   if (!f || !db) return;
   try { await loadGame(JSON.parse(await f.text())); } catch (err) { console.error(err); setStatus(`Error: ${err.message}`, true); }
 });
-// talking to the bots (sql/chat.sql): T or Y opens the line, Enter says it. With EmbeddingGemma 2 loaded (the
+// talking to the bots (sql/chat.sql): T opens the line, Y opens it for the team alone (say_team), Enter says it. With EmbeddingGemma 2 loaded (the
 // box beside it; src/chat.js) the line is matched by what it means, else a phrase has to be in it word for word
 const chatEl = $('chat');
+let chatTeam = false;   // the line being typed is for the team (messagemode2)
+chatEl.addEventListener('pointerdown', () => { chatTeam = false; chatEl.placeholder = 'follow me…'; });
 chatEl.addEventListener('keydown', async (e) => {
   if (e.key === 'Escape') { chatEl.value = ''; chatEl.blur(); return; }
   if (e.key !== 'Enter') return;
@@ -921,7 +925,7 @@ chatEl.addEventListener('keydown', async (e) => {
   if (!text || !db || !running || demoPlaying) return;
   try {
     const vec = embedderReady() ? await embed(text) : null;
-    const [r] = (await db.query('SELECT * FROM player_say(?, ?)', [text, vec])).rows;
+    const [r] = (await db.query('SELECT * FROM player_say(?, ?, ?)', [text, vec, chatTeam ? 1 : 0])).rows;
     $('chatinfo').textContent = r?.KIND ? `${r.KIND.trim()}${r.ARG ? ' ' + r.ARG.trim() : ''}${vec ? ` (${r.SCORE.toFixed(2)})` : ''}, ${r.HEARD} bot${r.HEARD === 1 ? '' : 's'}` : (vec ? 'small talk' : 'not understood (no model)');
   } catch (err) { console.error(err); }
 });

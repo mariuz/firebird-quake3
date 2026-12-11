@@ -303,10 +303,36 @@ END^
 -- BotCTFOrders (ai_team.c): who of a team defends the base, who goes for the enemy flag and who goes with our
 -- flag carrier, by how the two flags stand (BothFlagsAtBase, EnemyFlagNotAtBase, FlagNotAtBase,
 -- BothFlagsNotAtBase), the team's size and its strategy. The team is taken in the order of the way to its own
--- base, the nearest first (BotSortTeamMatesByBaseTravelTime; here the straight distance): the first are the
+-- base, the nearest first (BotSortTeamMatesByBaseTravelTime: the graph's way from each one's node to the base's,
+-- ctf_base_travel; the straight distance before the graph is done or where it does not reach): the first are the
 -- defenders, the last the attackers, and with two or three each case names its own. The player is one of the
 -- team and is told its part by the team's first bot (cmd_defendbase, cmd_getflag, cmd_accompany); the bots are
 -- not told, they have it in ctf_role. A bot alone goes for the flag.
+-- how far `eid` is from the item `base` along the graph (the way to its node, then wp_travel's way to the base's
+-- node), the straight distance when the graph is not done or has no way; kept in ents.base_tt
+CREATE OR ALTER PROCEDURE ctf_base_travel (eid INTEGER, base INTEGER)
+AS
+DECLARE x DOUBLE PRECISION; DECLARE y DOUBLE PRECISION; DECLARE z DOUBLE PRECISION;
+DECLARE bx DOUBLE PRECISION; DECLARE by_ DOUBLE PRECISION; DECLARE bz DOUBLE PRECISION;
+DECLARE src INTEGER; DECLARE d DOUBLE PRECISION; DECLARE d0 DOUBLE PRECISION; DECLARE rd DOUBLE PRECISION;
+BEGIN
+  SELECT e.x, e.y, e.z FROM ents e WHERE e.id = :eid INTO x, y, z;
+  SELECT b.x, b.y, b.z FROM ents b WHERE b.id = :base INTO bx, by_, bz;
+  d = vlen(bx - x, by_ - y, bz - z);
+  IF (d > 100 AND EXISTS (SELECT 1 FROM wp_build b WHERE b.id = 1 AND b.phase = 2)) THEN
+  BEGIN
+    src = wp_nearest(x, y, z, 1);
+    IF (src IS NOT NULL) THEN
+    BEGIN
+      EXECUTE PROCEDURE wp_travel_cached(src, 0);
+      SELECT FIRST 1 c.dist FROM waypoints w JOIN wp_tcache c ON c.src = :src AND c.rj = 0 AND c.node = w.id WHERE w.ent_id = :base AND w.kind = 2 INTO rd;
+      SELECT vlen(w.x - :x, w.y - :y, w.z - :z) FROM waypoints w WHERE w.id = :src INTO d0;
+      IF (rd IS NOT NULL) THEN d = d0 + rd;
+    END
+  END
+  UPDATE ents e SET e.base_tt = :d WHERE e.id = :eid;
+END^
+
 CREATE OR ALTER PROCEDURE ctf_orders (tm SMALLINT)
 AS
 DECLARE n INTEGER; DECLARE fs SMALLINT; DECLARE strat SMALLINT; DECLARE carrier INTEGER; DECLARE i INTEGER = 0; DECLARE m INTEGER;
@@ -321,7 +347,12 @@ BEGIN
   SELECT b.x, b.y, b.z FROM ents b WHERE b.id = :base INTO bx, by_, bz;
   IF (bx IS NULL) THEN EXIT;
   pe = player_ent();
-  SELECT COUNT(*) FROM ents e WHERE ctf_playing(e.id, :tm) = 1 INTO n;
+  n = 0;
+  FOR SELECT e.id FROM ents e WHERE ctf_playing(e.id, :tm) = 1 ORDER BY e.id INTO m DO
+  BEGIN
+    EXECUTE PROCEDURE ctf_base_travel(m, base);
+    n = n + 1;
+  END
   SELECT MIN(e.id) FROM ents e WHERE e.classname = 'bot' AND e.pteam = :tm INTO leader;
   -- the shares of a team of four or more
   IF (fs = 0) THEN BEGIN def = IIF(strat = 0, MINVALUE(5, CAST(FLOOR(n * 0.5e0 + 0.5e0) AS INTEGER)), MINVALUE(4, CAST(FLOOR(n * 0.4e0 + 0.5e0) AS INTEGER)));
@@ -340,14 +371,14 @@ BEGIN
     ci = NULL;
     IF (carrier IS NOT NULL) THEN
       SELECT COUNT(*) FROM ents e WHERE ctf_playing(e.id, :tm) = 1
-         AND ((e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz) < (SELECT (c.x - :bx) * (c.x - :bx) + (c.y - :by_) * (c.y - :by_) + (c.z - :bz) * (c.z - :bz) FROM ents c WHERE c.id = :carrier)
-              OR ((e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz) = (SELECT (c.x - :bx) * (c.x - :bx) + (c.y - :by_) * (c.y - :by_) + (c.z - :bz) * (c.z - :bz) FROM ents c WHERE c.id = :carrier) AND e.id < :carrier))
+         AND (e.base_tt < (SELECT c.base_tt FROM ents c WHERE c.id = :carrier)
+              OR (e.base_tt = (SELECT c.base_tt FROM ents c WHERE c.id = :carrier) AND e.id < :carrier))
         INTO ci;
     sa = IIF(ci IS NOT DISTINCT FROM 0, 1, 0);                 -- the nearest to the base that is not the carrier
     sb = IIF(n = 3, IIF(ci IS NOT DISTINCT FROM 2, 1, 2), -1);   -- and of three, the other
   END
   FOR SELECT e.id, e.classname FROM ents e WHERE ctf_playing(e.id, :tm) = 1
-       ORDER BY (e.x - :bx) * (e.x - :bx) + (e.y - :by_) * (e.y - :by_) + (e.z - :bz) * (e.z - :bz), e.id
+       ORDER BY e.base_tt, e.id
         INTO m, cls DO
   BEGIN
     role = 0;
