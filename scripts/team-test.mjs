@@ -264,6 +264,9 @@ const foe = blue[0], foe2 = blue[1];
     for (let i = 0; i < 12; i++) await think();
     const atUs = off(await look());
     await db.exec(`UPDATE ents SET acc_arrive_t = (SELECT time_ - 3 FROM game) WHERE id = ${b0.ID}`);
+    // (and it has nothing to say meanwhile: a bot typing a line stands still until the clock, which stands, says two seconds)
+    await db.exec(`EXECUTE PROCEDURE bot_talk_done(${b0.ID}, 0)`);
+    await db.exec(`UPDATE ents SET last_chat = (SELECT time_ FROM game) WHERE id = ${b0.ID}`);
     const heads = new Set();
     // (the leader's next orders may reset its arrival in these thinks: arrived again, it would look at us for 2 s
     // of a clock that stands still here, so the arrival is kept 3 s old)
