@@ -415,6 +415,17 @@ export function railGunColor(color1, sinceShot = null) {
   return [c[0] * k, c[1] * k, c[2] * k];
 }
 
+/**
+ * Another player's rail gun: its colour, dimmed for the second and a half after its shot. The shot is seen in
+ * its torso's attack (the frame's own time of it), and remembered past the animation's end
+ */
+export function otherRailColor(state, e, time) {
+  if (e.weapon !== 64) return railGunColor(e.color);
+  if (firing(e, time)) { if (state.railFired.size > 256) state.railFired.clear(); state.railFired.set(e.id, e.torsoTime); }
+  const at = state.railFired.get(e.id);
+  return railGunColor(e.color, at === undefined ? null : time - at);
+}
+
 /** CG_ColorFromString: a "color1" of 1 to 7 as [r, g, b], 1 blue, 2 green, 4 red summed; anything else white */
 export function colorFromString(v) {
   const n = Math.trunc(Number(v));
@@ -634,6 +645,7 @@ export class FrameState {
     this.teleports = [];      // CG_SpawnEffect: { at, t0, end }
     this.messages = [];       // [{ id, time, text }]
     this.poses = new Map();   // a player's id → its body's swings (playerPose)
+    this.railFired = new Map();   // a player's id → when its rail gun last fired (railFireTime: the gun dims and glows again)
     this.kick = { dmgSeen: null, at: -1e9, pitch: 0, roll: 0, bob: 0 };   // the first-person view's state
     this.bubbles = [];        // { p: [x, y, z], v: [vx, vy, vz], t0, dur } (CG_BubbleTrail's local entities)
     this.lastPos = new Map(); // a missile's position and time at the last frame: its trail starts there
@@ -1158,7 +1170,7 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
       const [legs, torso, hp, cls] = e.anims.split(',');
       const isCorpse = cls === 'corpse';
       r.drawPlayer(pm, skin, +legs, e.legsTime, +torso, e.torsoTime, isCorpse ? 0 : e.weapon, [e.x, e.y, e.z], e.yaw, time, light,
-        { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), gunColor: railGunColor(e.color), angles: state.playerPose(e, +legs, +torso, isCorpse || +legs < 6, time, playerAnims(res, pm), isCorpse ? null : +hp) });
+        { powerups: e.effects & POWERUP_BITS, flash: firing(e, time), gunColor: otherRailColor(state, e, time), angles: state.playerPose(e, +legs, +torso, isCorpse || +legs < 6, time, playerAnims(res, pm), isCorpse ? null : +hp) });
       // CG_PlayerPowerups: the haste's smoke behind a runner (LEGS_RUN, LEGS_BACK)
       if (e.effects & 2048 && (+legs === 15 || +legs === 16)) state.hasteTrail(e.id, [e.x, e.y, e.z], time);
       // the flag it carries, behind it (CG_TrailItem)
@@ -1172,7 +1184,9 @@ export function drawScene(renderer, hud, res, bsp, last, frame, opts = {}) {
       // a fresh reward floats over the head (CG_PlayerSprites, CG_PlayerFloatSprite)
       const medal = e.effects & 8192 ? 'excellent' : e.effects & 32768 ? 'impressive' : e.effects & 16384 ? 'gauntlet'
         : e.effects & 524288 ? 'capture' : e.effects & 1048576 ? 'assist' : e.effects & 2097152 ? 'defend' : null;
-      if (medal && !isCorpse) r.drawSprite(`menu/medals/medal_${medal}`, [e.x, e.y, e.z + 48], 20, 'blend');
+      if (medal && !isCorpse) { r.drawSprite(`menu/medals/medal_${medal}`, [e.x, e.y, e.z + 48], 20, 'blend'); continue; }
+      // a living teammate: the friend marker, when nothing else floats there (cg_drawFriend; the shader is "sprites/foe")
+      if (e.effects & 8388608 && !isCorpse) r.drawSprite('sprites/foe2', [e.x, e.y, e.z + 48], 20, 'blend');
       continue;
     }
     const m = res.models.get(e.model);

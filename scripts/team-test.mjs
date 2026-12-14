@@ -39,6 +39,30 @@ let s = await tic();
 assert(s.GAMETYPE === 3 && s.TEAM === 1 && s.RED_SCORE === 0 && s.BLUE_SCORE === 0, 'the tic says the game type, our team and the team scores');
 const mate = red.find((e) => e.CLASSNAME === 'bot');
 
+// the friend marker (CG_PlayerSprites, cg_drawFriend): a living teammate's row in the frame carries its bit, an
+// enemy's does not; the teammate is stood before our eyes for it
+{
+  const [me] = await q(`SELECT x, y, z, yaw FROM ents WHERE id = ${pe}`);
+  const [was] = await q(`SELECT x, y, z FROM ents WHERE id = ${mate.ID}`);
+  const foe = all.find((e) => e.CLASSNAME === 'bot' && e.PTEAM !== 1);
+  const [fwas] = await q(`SELECT x, y, z FROM ents WHERE id = ${foe.ID}`);
+  const rad = me.YAW * Math.PI / 180;
+  await db.exec(`UPDATE ents SET x = ${me.X + Math.cos(rad) * 80 - Math.sin(rad) * 20}, y = ${me.Y + Math.sin(rad) * 80 + Math.cos(rad) * 20}, z = ${me.Z} WHERE id = ${mate.ID}`);
+  await db.exec(`UPDATE ents SET x = ${me.X + Math.cos(rad) * 80 + Math.sin(rad) * 20}, y = ${me.Y + Math.sin(rad) * 80 - Math.cos(rad) * 20}, z = ${me.Z} WHERE id = ${foe.ID}`);
+  for (const id of [mate.ID, foe.ID]) await db.exec(`EXECUTE PROCEDURE link_ent(${id})`);
+  const ents = async () => (await db.query('SELECT * FROM frame_all(0, 2147483647, 2147483647, 0)', [], { rowMode: 'array' })).rows.filter((r) => r[0] === 2);
+  const bit = (rows, id) => { const r = rows.find((x) => x[1] === id); return r ? (r[5] & 8388608 ? 1 : 0) : -1; };
+  const rows = await ents();
+  await db.exec('EXECUTE PROCEDURE set_spectator(1)');
+  const watching = await ents();
+  await db.exec('EXECUTE PROCEDURE set_spectator(0)');
+  assert(bit(rows, mate.ID) === 1 && bit(rows, foe.ID) === 0 && bit(watching, mate.ID) !== 1,
+    `the friend marker: our teammate's row in the frame has its bit (${bit(rows, mate.ID)}), an enemy's has not (${bit(rows, foe.ID)}), and a spectator sees none (${bit(watching, mate.ID)})`);
+  await db.exec(`UPDATE ents SET x = ${was.X}, y = ${was.Y}, z = ${was.Z} WHERE id = ${mate.ID}`);
+  await db.exec(`UPDATE ents SET x = ${fwas.X}, y = ${fwas.Y}, z = ${fwas.Z} WHERE id = ${foe.ID}`);
+  for (const id of [mate.ID, foe.ID]) await db.exec(`EXECUTE PROCEDURE link_ent(${id})`);
+}
+
 // the team overlay (TeamplayInfoMessage, Team_GetLocation): the frame has a row a teammate, ours among them,
 // with the place it is at: the nearest target_location in its PVS, looked up once a second
 {

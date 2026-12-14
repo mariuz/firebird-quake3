@@ -23,7 +23,7 @@ import { createSchema, loadResources, loadMap, buildWaypoints, setView, setRotat
 import { loadShaders } from './shader.js';
 import { Renderer } from './renderer.js';
 import { GLRenderer } from './renderer-gl.js';
-import { Hud, careerAfter, careerAwards } from './hud.js';
+import { Hud, careerAfter, careerAwards, teamOverlayCorner } from './hud.js';
 import { FrameState, drawScene, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, ZOOM_FOV, underwaterFov, findPortals, portalView, mirrorView, portalFade } from './scene.js';
 import { Q3Audio, weaponLoop } from './audio.js';
 import { exportDemo, importDemo, listDemos } from './demo.js';
@@ -1154,8 +1154,10 @@ $('timelimit').value = String(settings.timelimit);
 $('timelimit').addEventListener('change', setLimit('timelimit', 'timelimit'));
 $('rotate').checked = settings.rotate;
 $('rotate').addEventListener('change', (e) => { settings.rotate = e.target.checked; saveSettings(); });
-$('teamoverlay').checked = settings.teamoverlay;
-$('teamoverlay').addEventListener('change', (e) => { settings.teamoverlay = e.target.checked; saveSettings(); if (hud) hud.teamOverlay = settings.teamoverlay; });
+// (a setting kept from when it was a box: true the upper right, false none)
+settings.teamoverlay = teamOverlayCorner(settings.teamoverlay);
+$('teamoverlay').value = String(settings.teamoverlay);
+$('teamoverlay').addEventListener('change', (e) => { settings.teamoverlay = Number(e.target.value); saveSettings(); if (hud) hud.teamOverlay = settings.teamoverlay; });
 $('predict').checked = settings.predict;
 $('predict').addEventListener('change', (e) => { settings.predict = e.target.checked; saveSettings(); });
 $('skill').value = String(settings.skill);

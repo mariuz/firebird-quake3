@@ -289,7 +289,7 @@ DECLARE qx DOUBLE PRECISION; DECLARE qy DOUBLE PRECISION; DECLARE world INTEGER;
 DECLARE eid INTEGER; DECLARE emid INTEGER; DECLARE cls VARCHAR(200) CHARACTER SET ASCII; DECLARE cl INTEGER; DECLARE rot SMALLINT;
 DECLARE vis SMALLINT; DECLARE vis_cl INTEGER; DECLARE varea INTEGER; DECLARE ea INTEGER;
 DECLARE pm VARCHAR(16); DECLARE ps VARCHAR(16); DECLARE la INTEGER; DECLARE ta INTEGER; DECLARE hp INTEGER; DECLARE cn VARCHAR(40); DECLARE alpha SMALLINT;
-DECLARE tn DOUBLE PRECISION; DECLARE fid INTEGER; DECLARE free_ SMALLINT;
+DECLARE tn DOUBLE PRECISION; DECLARE fid INTEGER; DECLARE free_ SMALLINT; DECLARE fteam SMALLINT;
 BEGIN
   SELECT g.world_model FROM game g WHERE g.id = 1 INTO world;
   pe = player_ent();
@@ -403,6 +403,9 @@ BEGIN
   kind = 2;
   tn = now_();
   SELECT COALESCE(p.follow_id, -1) FROM player p WHERE p.id = 1 INTO fid;   -- the one followed is not drawn: we are behind its eyes
+  -- our team in a team game, for the marker over our teammates' heads (CG_PlayerSprites: cg_drawFriend); none for
+  -- a spectator
+  SELECT IIF(g.gametype >= 3 AND p.spectator = 0, o.pteam, 0) FROM game g CROSS JOIN player p JOIN ents o ON o.id = p.ent_id WHERE g.id = 1 AND p.id = 1 INTO fteam;
   FOR SELECT e.id, e.model_id, e.frame, e.weapon,
              -- the medal over the head for two seconds: 8192 excellent, 16384 gauntlet, 32768 impressive, and capture
              -- the flag's 524288 capture, 1048576 assist, 2097152 defence
@@ -410,6 +413,7 @@ BEGIN
                                                                                   WHEN 4 THEN 524288 WHEN 5 THEN 1048576 WHEN 6 THEN 2097152 ELSE 0 END, 0)
                        + IIF(e.waterlevel > 0 AND e.movetype IN (9, 10) AND e.classname <> 'item' AND BIN_AND(e.watertype, 32) <> 0, 65536, 0)   -- a missile in water
                        + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND COALESCE(e.quad_finished, 0) > :tn AND BIN_AND(e.effects, 512) = 0, 512, 0)   -- EF_QUAD: its blue light
+                       + IIF(:fteam > 0 AND e.pteam = :fteam AND e.classname = 'bot' AND e.health > 0, 8388608, 0)   -- a living teammate: the friend marker
                        -- the other powerups a bot carries, for their shells and the haste's smoke: 256 invisible,
                        -- 1024 regeneration, 2048 haste, 4096 battle suit
                        + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.invis_finished > :tn, 256, 0) + IIF(e.pmodel IS NOT NULL AND e.health > 0 AND e.regen_finished > :tn, 1024, 0)

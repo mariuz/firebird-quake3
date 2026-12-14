@@ -49,10 +49,10 @@ export class Hud {
    * target_location: "unknown" where there is none in sight), health and armour in the colour of how it fares,
    * the gun in hand, and its powerups and flag to the left of the row. `team` is the frame's kind 14 rows.
    */
-  drawTeamOverlay(team, side, y, k) {
+  drawTeamOverlay(team, side, y, k, left = false) {
     const r = this.r, c = Math.round(8 * k);
     const { pwidth, lwidth, width } = teamOverlayColumns(team);
-    const x = r.w - width * c;
+    const x = left ? 0 : r.w - width * c;
     r.fillRect(x, y, width * c, team.length * c, side === 1 ? 0xff0000ff : 0xffff0000, 0.33);
     const POWERUPS = ['icons/quad', 'icons/envirosuit', 'icons/haste', 'icons/invis', 'icons/regen', 'icons/flight', 'icons/iconf_red1', 'icons/iconf_blu1'];
     for (const [i, t] of team.entries()) {
@@ -63,7 +63,8 @@ export class Hud {
       r.drawString(this.font, `${String(t.health).padStart(3)} ${String(t.armor).padStart(3)}`, xx, ty, c, healthColor(t.health, t.armor));
       const icon = WEAPONS[t.weapon]?.icon;
       if (icon) r.drawPic(this.pic(icon), xx + c * 7, ty, c, c);
-      let px = x;
+      // (the powerups run leftward: from outside a row on the right, from the end of one on the left)
+      let px = left ? x + (width - 1) * c : x;
       for (let j = 0; j < POWERUPS.length; j++) if (t.powerups & (1 << j)) { const pic = this.pic(POWERUPS[j]); if (pic) { r.drawPic(pic, px, ty, c, c); px -= c; } }
     }
   }
@@ -133,7 +134,11 @@ export class Hud {
       r.drawString(this.font, frag, w - Math.round(8 * k) - frag.length * fs, Math.round(8 * k), fs, [1, 1, 1]);
       r.drawString(this.font, `${hud.LEAD ?? 0}`, w - Math.round(8 * k) - String(hud.LEAD ?? 0).length * fs, Math.round(8 * k) + fs + 2, fs, [1, 0.4, 0.4]);
     }
-    if (hud.GAMETYPE >= 3 && this.teamOverlay !== false && opts.team?.length) this.drawTeamOverlay(opts.team, hud.TEAM, Math.round(8 * k) + 2 * (fs + 2) + Math.round(16 * k), k);
+    // the team overlay in its corner (cg_drawTeamOverlay: 1 the upper right, 2 the lower right, 3 the lower left; the
+    // lower ones end where the status bar begins, as CG_DrawLowerRight and CG_DrawLowerLeft start above its icons)
+    const corner = teamOverlayCorner(this.teamOverlay), overlay = hud.GAMETYPE >= 3 && corner > 0 && opts.team?.length > 0;
+    const lowerY = yb - (opts.team?.length ?? 0) * Math.round(8 * k);   // (above the status bar's numbers, which start 60 up here)
+    if (overlay) this.drawTeamOverlay(opts.team, hud.TEAM, corner === 1 ? Math.round(8 * k) + 2 * (fs + 2) + Math.round(16 * k) : lowerY, k, corner === 3);
     // the time left (cg_drawTimer counts up; with a time limit the minutes left are what matter)
     if (hud.TIMELIMIT > 0 && !hud.MATCH_OVER) {
       const left = Math.max(0, Math.ceil(hud.TIMELIMIT * 60 - (time - Math.max(0, hud.WARMUP_END ?? 0))));
@@ -143,6 +148,7 @@ export class Hud {
     }
     // powerups with the seconds left, up the right edge
     let py = h - Math.round(130 * k);
+    if (overlay && corner === 2) py = Math.min(py, lowerY - Math.round(40 * k));   // (the powerups stack above the overlay)
     for (const [key, icon] of [['QUAD', 'icons/quad'], ['HASTE', 'icons/haste'], ['INVIS', 'icons/invis'], ['REGEN', 'icons/regen'], ['ENVIRO', 'icons/envirosuit'], ['FLIGHT', 'icons/flight']]) {
       if (hud[key] > 0) {
         r.drawPic(this.pic(icon), w - Math.round(44 * k), py, Math.round(36 * k), Math.round(36 * k));
@@ -297,6 +303,13 @@ export const Q_COLORS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], 
  * CG_DrawTeamOverlay's columns, in characters: the widest name (12 at most), the map's longest place name (16
  * at most, none when it names none), and the row's width: name, place, "hhh aaa", the gun's icon.
  */
+/** The team overlay's corner from the setting: 0 none, 1 the upper right, 2 the lower right, 3 the lower left (true and nothing: 1) */
+export function teamOverlayCorner(v) {
+  if (v === false || v === 0 || v === '0') return 0;
+  const n = Number(v);
+  return n === 2 || n === 3 ? n : 1;
+}
+
 export function teamOverlayColumns(team) {
   const pwidth = Math.min(12, Math.max(0, ...team.map((t) => t.name.length)));
   const lwidth = Math.min(16, team[0]?.places ?? 0);

@@ -291,7 +291,7 @@ CREATE TABLE ents (
   model_id   INTEGER,                   -- NULL = invisible
   frame      INTEGER DEFAULT 0 NOT NULL,
   skin       INTEGER DEFAULT 0 NOT NULL,
-  effects    INTEGER DEFAULT 0 NOT NULL,  -- EF_: 1 rotate+bob (items) 2 gib 8 plasma 16 rocket 32 grenade 64 bfg 128 shell 256 invisible 512 quad 1024 regen 2048 haste 4096 enviro 4194304 talking (EF_TALK: the balloon)
+  effects    INTEGER DEFAULT 0 NOT NULL,  -- EF_: 1 rotate+bob (items) 2 gib 8 plasma 16 rocket 32 grenade 64 bfg 128 shell 256 invisible 512 quad 1024 regen 2048 haste 4096 enviro 4194304 talking (EF_TALK: the balloon); frame_all adds 8388608 for a teammate (the friend marker)
   renderfx   INTEGER DEFAULT 0 NOT NULL,
   x DOUBLE PRECISION DEFAULT 0 NOT NULL, y DOUBLE PRECISION DEFAULT 0 NOT NULL, z DOUBLE PRECISION DEFAULT 0 NOT NULL,
   vx DOUBLE PRECISION DEFAULT 0 NOT NULL, vy DOUBLE PRECISION DEFAULT 0 NOT NULL, vz DOUBLE PRECISION DEFAULT 0 NOT NULL,

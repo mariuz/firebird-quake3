@@ -6,11 +6,11 @@
 //   node scripts/view-test.mjs
 
 import fs from 'node:fs';
-import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, swingAngle, movementDir, playerAngles, runLerpFrame, mapTorsoToWeaponFrame, viewTorsoFrame, viewHandFrames, underwaterFov, sceneLights, gunFlashOrigin, litByDlights, MAX_DLIGHTS, drawRail, drawBolt, findPortals, portalView, mirrorView, portalFade, cameraRoll, perpendicular, floorBelow, floorUnderBox, drawShadows, colorFromString, railGunColor, boltImpact, ringStages, bulletStages, RING_TIME, followBolt, followOtherBolt, spriteExplosion, EXPLOSIONS } from '../src/scene.js';
+import { FrameState, firstPersonView, zoomedFov, fovY, wideFov, screenShape, flyCamera, swingAngle, movementDir, playerAngles, runLerpFrame, mapTorsoToWeaponFrame, viewTorsoFrame, viewHandFrames, underwaterFov, sceneLights, gunFlashOrigin, litByDlights, MAX_DLIGHTS, drawRail, drawBolt, findPortals, portalView, mirrorView, portalFade, cameraRoll, perpendicular, floorBelow, floorUnderBox, drawShadows, colorFromString, railGunColor, otherRailColor, boltImpact, ringStages, bulletStages, RING_TIME, followBolt, followOtherBolt, spriteExplosion, EXPLOSIONS } from '../src/scene.js';
 import { Renderer, tagTransform, mulAxis, anglesAxis, yawAxis, animLerp, lerpFrames, nearFrame, autospriteQuads, fogST, fogFactor, md3Lod, entityFog, clipFace, polyFog, fogFade } from '../src/renderer.js';
 import { parseDeform, waveValue, deformVertex, envTexCoords, parseShaderScript, surfaceLook, shellMesh, eyeInModel, stageBrightness, stageTcMatrix, stageColor, stageAlpha, shaderStages, modelPasses, modelStageColor, fogAdjust, blendFogAdjust, specularAlpha, SPECULAR_LIGHT } from '../src/shader.js';
 import { Md3, parseAnimationCfg, parseSkin } from '../src/md3.js';
-import { postgameMedals, careerAfter, careerAwards, healthColor, teamOverlayColumns } from '../src/hud.js';
+import { postgameMedals, careerAfter, careerAwards, healthColor, teamOverlayColumns, teamOverlayCorner } from '../src/hud.js';
 import { ACTIONS, makeBinds, savedBinds, keysOf, bind, unbind, keyName, mouseCode, wheelCode } from '../src/binds.js';
 import { Q3Audio, weaponLoop, dopplerRate } from '../src/audio.js';
 import { parseWeights, preprocess, weightOf } from '../src/itemweights.js';
@@ -1008,6 +1008,16 @@ if (fs.existsSync('public/pak/pak0.pk3')) {
     && eq(healthColor(50, 200), [1, 1, 1]) && eq(healthColor(40, 10), [1, 20 / 30, 0])
     && cols.pwidth === 12 && cols.lwidth === 16 && cols.width === 39 && bare.lwidth === 0 && bare.width === 16,
     'the team overlay: health in white, yellow, red and black as it and its armour go, names to 12 and places to 16 characters, no place column on a map that names none');
+  assert([true, undefined, 1, '1', 2, '3', false, 0, 7].map(teamOverlayCorner).join('') === '111123001',
+    'the team overlay\'s corner: the upper right unless told the lower right, the lower left or none (a box ticked before there was a choice is the upper right)');
+  // another player's rail gun dims after its shot and glows again in a second and a half, past its attack's end
+  const st = new FrameState();
+  const bot = { id: 7, pmodel: 'sarge', weapon: 64, color: 4, anims: '22,7,100,bot', torsoTime: 10 };
+  const idle = otherRailColor(st, { ...bot, anims: '22,11,100,bot', torsoTime: 3 }, 10);
+  const shot = otherRailColor(st, bot, 10.05), later = otherRailColor(st, { ...bot, anims: '22,11,100,bot', torsoTime: 10.6 }, 10.75);
+  const full = otherRailColor(st, { ...bot, anims: '22,11,100,bot', torsoTime: 10.6 }, 11.6), other = otherRailColor(st, { ...bot, weapon: 16 }, 10.05);
+  assert(eq(idle, [1, 0, 0]) && Math.abs(shot[0] - 0.05 / 1.5) < 1e-9 && Math.abs(later[0] - 0.5) < 1e-9 && eq(full, [1, 0, 0]) && eq(other, [1, 0, 0]),
+    `another's rail gun: full before a shot, ${shot[0].toFixed(2)} right after it, ${later[0].toFixed(2)} at 0.75 s though the attack's frames are over, full again at 1.5 s`);
 }
 
 {
