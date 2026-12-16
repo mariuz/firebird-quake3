@@ -82,6 +82,11 @@ for (let i = 0; i < 70; i++) {
 }
 let s = (await q(`SELECT enemy_id, st, attack_finished, weapon FROM ents WHERE id = ${b}`))[0];
 assert(found !== null, `the bot found an enemy (${found}; now ${s.ST.trim()})`);
+// (seen once in CI and never here in sixty runs: what the bot and the game were at, for the next time)
+if (found === null) {
+  console.log('the bots and the player', JSON.stringify(await q(`SELECT id, classname, st, health, deadflag, nextthink, talk_until, talk_find, flags, x, y, z, yaw, last_health, solid FROM ents WHERE classname IN ('bot', 'player')`)));
+  console.log('the game', JSON.stringify(await q('SELECT time_, tele_time, tele_x, tele_y, tele_z, warmup_end, match_over FROM game')), 'the spot', JSON.stringify(spot), 'in sight', JSON.stringify(await q(`SELECT visible(${b}, ${pe}) v FROM rdb$database`)));
+}
 // (the fight may take a while to start: the reaction time, a turn, a run for an item first)
 for (let i = 0; i < 200 && shots === 0; i++) { await tic(); shots = await fired(); }
 if (shots === 0) {
