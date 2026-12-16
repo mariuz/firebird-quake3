@@ -65,6 +65,12 @@ await db.exec(`UPDATE ents SET x = ${spot[0]}, y = ${spot[1]}, z = ${p.Z}, vx = 
 await db.exec(`EXECUTE PROCEDURE link_ent(${b})`);
 // (we have just spawned, and the bots let one just arrived be for 3 s: BotFindEnemy's lastteleport_time)
 await db.exec('UPDATE game SET tele_time = NULL WHERE id = 1');
+// (and we look at it: the spot may be off to our side, and BotFindEnemy lets one be that is not looking at the
+// bot when the bot would rather not fight, as one with the machine gun alone would not. Nor is the bot typing:
+// one that types its line on entering stands and looks about only once a second)
+await db.exec(`UPDATE ents SET yaw = ${(Math.atan2(spot[1] - p.Y, spot[0] - p.X) * 180) / Math.PI} WHERE id = ${pe}`);
+await db.exec(`EXECUTE PROCEDURE bot_talk_done(${b}, 0)`);
+await db.exec(`UPDATE ents SET last_chat = (SELECT time_ FROM game WHERE id = 1) WHERE id = ${b}`);
 // (noticed at any tic: the fight that follows may kill it before the 70 are up; its shots counted from the
 // first tic, since a sound event lasts 40 tics and the fight may be over, the enemy out of sight, by the 70th)
 const fired = async () => (await q("SELECT COUNT(*) n FROM sound_events WHERE snd LIKE 'sound/weapons/%' AND ent_id <> " + pe))[0].N;
